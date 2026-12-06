@@ -21,10 +21,15 @@ const Config = () => {
                 open={isOpen}
                 onToggle={() => setIsOpen(!isOpen)}
             >
-                <summary>
-                    <span className="config-icon">&#9776;</span> Configurables
+                <summary className="config-summary">
+                    <span className="config-icon" aria-hidden="true">&#9881;</span>
+                    <span className="config-summary-copy">
+                        <strong>Configurables</strong>
+                        <small>Editor options</small>
+                    </span>
+                    <span className="config-chevron" aria-hidden="true">⌄</span>
                 </summary>
-                <label className="config-label d-flex align-items-center mt-3">
+                <label className="config-label config-spacing-row">
                     <span className="spacing-text">Spacing:</span>
                     <select
                         value={spacing}

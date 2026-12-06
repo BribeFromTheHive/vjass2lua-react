@@ -35,6 +35,8 @@ export const find = {
 
     stubPrefixes: /\bstub\s+/g,
     properties: /^( *)(static|readonly|public|private|method) +(.*)/gm,
+    bareProperties:
+        /^( *)(?!(?:local|set|call|if|elseif|return|exitwhen|loop|else|end|debug|repeat|until)\b)()((?:(?:boolean|integer|real|string|code|handle|agent|event|player|unit|widget|item|destructable|trigger|timer|group|force|location|rect|region|fogmodifier|terrainshape|effect|lightning|image|sound|weathereffect|ubersplat|quest|questitem|defeatcondition|timerdialog|trackable|dialog|button|texttag|leaderboard|multiboard|multiboarditem|gamecache|hashtable|race|alliancetype|version|eventid|gameevent|playerevent|playerunitevent|unittype|widgetevent|dialogevent|limitop|unitevent|unionitevent|boolexpr|filterfunc|attacktype|damagetype|weapontype|pathingtype|itemtype|framehandle|oskeytype|account|subaccount|user|map|mapflag|mapvisibility|mapsetting|mapdensity|mapcontrol|playerslotstate|volumegroup|camerafield|camerasetup|playercolor|placement|startlocprio|rarity|texmapflags|fogstate|soundtype|resource|aidifficulty|racepreference|gametype|mapplacement|mapdifficulty|gamespeed|gameplacement|thistype|[A-Za-z_$][\w$]*)\s+(?:array\s+)?[A-Za-z_$][\w$]*(?:\s*(?:=.*|•#cmt#.*))?))$/gm,
 
     //remove any case of 'static' and 'constant'.
     static: /^( *)static *(?:constant +)*/m,

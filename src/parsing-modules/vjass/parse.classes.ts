@@ -9,7 +9,10 @@ import {
 export const parseStructVar = (wholeMatch: string, w1: string, w2: string) => {
     if (
         ignoredKeywords.has(w1 as IgnoredKeyword) ||
-        ignoredKeywords.has(w2 as IgnoredKeyword)
+        ignoredKeywords.has(w2 as IgnoredKeyword) ||
+        /^(?:end|endstruct|endmodule|endfunction|endmethod|endif|endloop|else|elseif|repeat|until)$/i.test(
+            w1
+        )
     ) {
         return wholeMatch;
     }
@@ -41,64 +44,68 @@ const parseClass = (
 
     let classHeader = classBody.substring(0, linebreakPos);
 
+    const parseProperty = (
+        _: string,
+        propIndent: string,
+        propScope: string,
+        propLine: string
+    ) => {
+        propScope = propScope || '';
+        const isMethod = propScope === 'method' || propLine.startsWith('method');
+        if (propScope !== 'static') {
+            propLine = propLine.replace(find.static, '$1');
+        }
+        if (!isModule || propScope !== 'private') {
+            propScope = 'thistype';
+        }
+        return (
+            propIndent +
+            (isMethod || propLine.startsWith('method')
+                ? propLine.replace(
+                      find.method,
+                      (_, methodName: string, methodEOL: string) =>
+                          methodName === 'operator'
+                              ? methodEOL.replace(
+                                    find.operatorType,
+                                    (
+                                        _,
+                                        isBracket: string,
+                                        opName: string,
+                                        isSetter: string,
+                                        opEOL: string
+                                    ) =>
+                                        isBracket
+                                            ? isSetter
+                                                ? `function thistype:_setindex(${opEOL.replace(
+                                                      find.operatorSet,
+                                                      '$1, $2)'
+                                                  )}`
+                                                : `function thistype:_getindex(${opEOL.replace(
+                                                      find.operatorGet,
+                                                      '$1)'
+                                                  )}`
+                                            : isSetter
+                                            ? `thistype:_operatorset('${opName}', ${opEOL.replace(
+                                                  find.operatorGet,
+                                                  'function(self, $1)'
+                                              )}`
+                                            : `thistype:_operatorget('${opName}', function(self)`
+                                )
+                              : `function ${propScope}:${methodName + methodEOL}`
+                  ) +
+                  `\n${propIndent + baseIndent}local _ENV = Struct.environment(self)`
+                : `${propScope}.${parseVariable(propLine)}`)
+        );
+    };
+
     classBody = classBody
         .substring(linebreakPos)
         .replace(find.stubPrefixes, '')
-        .replace(
-            find.properties,
-            (_, propIndent: string, propScope: string, propLine: string) => {
-                if (propScope !== 'static') {
-                    propLine = propLine.replace(find.static, '$1');
-                }
-                let isMethod = false;
-                if (!isModule || propScope !== 'private') {
-                    isMethod = propScope === 'method';
-                    propScope = 'thistype'; //only keep 'private' for modules so the table knows to point to the module rather than to the implementing struct.
-                }
-                return (
-                    propIndent +
-                    (isMethod || propLine.startsWith('method')
-                        ? propLine.replace(
-                              find.method,
-                              (_, methodName: string, methodEOL: string) =>
-                                  methodName === 'operator'
-                                      ? methodEOL.replace(
-                                            find.operatorType,
-                                            (
-                                                _,
-                                                isBracket: string,
-                                                opName: string,
-                                                isSetter: string,
-                                                opEOL: string
-                                            ) =>
-                                                isBracket
-                                                    ? isSetter
-                                                        ? `function thistype:_setindex(${opEOL.replace(
-                                                              find.operatorSet,
-                                                              '$1, $2)'
-                                                          )}`
-                                                        : `function thistype:_getindex(${opEOL.replace(
-                                                              find.operatorGet,
-                                                              '$1)'
-                                                          )}`
-                                                    : isSetter
-                                                    ? `thistype:_operatorset('${opName}', ${opEOL.replace(
-                                                          find.operatorGet,
-                                                          'function(self, $1)'
-                                                      )})`
-                                                    : `thistype:_operatorget('${opName}', function(self)`
-                                        )
-                                      : `function ${propScope}:${
-                                            methodName + methodEOL
-                                        }`
-                          ) +
-                          `\n${
-                              propIndent + baseIndent
-                          }local _ENV = Struct.environment(self)` //help Lua know when to pick up invisible 'self' references.
-                        : `${propScope}.${parseVariable(propLine)}`)
-                );
-            }
-        )
+        // vJASS permits `static method`; the method parser already emits
+        // struct methods as `thistype:...`, so normalize this spelling first.
+        .replace(/^( *)static +method\b/gm, '$1method')
+        .replace(find.properties, parseProperty)
+        .replace(find.bareProperties, parseProperty)
         .replace(find.operatorBodies, (operator) => `${operator})`)
         .replace(find.endmethods, 'endfunction');
 
@@ -131,6 +138,7 @@ const parseClass = (
                 .replace(find.arrays, parseStructVar)
                 .replace(find.variables, parseStructVar)
         )
+        .replace(/\bthistype\.(end|else|elseif)\b/g, '$1')
         .replace(
             find.scopedStatics,
             (_, indent, scope) => `${indent + (scope || 'thistype')}.`

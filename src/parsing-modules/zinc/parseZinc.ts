@@ -74,9 +74,12 @@ import { ConfigModel } from '../../Components/configurables/config.model.ts';
 // };
 
 const parseZincVars = (str: string, prefix: string) => {
+    void prefix;
     const parseZincVarsByType = (whichType: number) => {
         const varTypeFinder = zincVarFinder[whichType];
         const isDeep = whichType > 1;
+        void varTypeFinder;
+        void isDeep;
 
         // str = str.repeatAction((repeatStr: string) =>
         //     repeatStr.replace(

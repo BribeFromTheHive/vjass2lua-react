@@ -1,10 +1,14 @@
 .config-details {
-    padding: 0.5rem;
-    display: flex;
-    flex-grow: 1;
+    padding: 0.35rem;
+    display: block;
+    flex-grow: 0;
     transition: width 0.3s ease-in-out;
     max-height: 400px;
     overflow-y: auto;
+    box-sizing: border-box;
+    background: #181a20;
+    border: 1px solid #2d3340;
+    border-radius: 6px;
 }
 
 .config-details-collapsed {
@@ -13,11 +17,15 @@
 }
 
 .config-details-expanded {
-    width: 25vw; /* 25% of the viewport width */
+    width: min(360px, calc(100vw - 1.5rem));
     white-space: normal; /* allow content to wrap */
     max-width: 100%;
     position: absolute; /* this positions the details box relative to .editor-config-area */
-    right: 0; /* this aligns the right side of the details box with the right side of .editor-config-area */
+    right: 0;
+    top: 0;
+    z-index: 20;
+    border-color: #3d4656;
+    box-shadow: 0 14px 34px rgb(0 0 0 / 45%);
 }
 
 details > summary {
@@ -25,30 +33,85 @@ details > summary {
 }
 
 .config-summary {
-    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 2.4rem;
+    padding: 0.15rem 0.45rem;
+    cursor: pointer;
+    font-weight: 600;
+    color: #d7dce5;
 }
 
 .config-icon {
-    font-size: 22px;
+    font-size: 17px;
     font-family: sans-serif;
+    color: #9da8bb;
 }
 
-.config-label {
-    display: flex;
+.config-summary-copy {
+    display: grid;
+    gap: 0.1rem;
+    line-height: 1.1;
 }
 
-.config-label,
+.config-summary-copy small {
+    color: #8d98aa;
+    font-size: 0.7rem;
+    font-weight: 400;
+}
+
+.config-chevron {
+    margin-left: auto;
+    color: #8d98aa;
+    font-size: 1.1rem;
+    transition: transform 0.2s ease;
+}
+
+.config-details[open] .config-chevron {
+    transform: rotate(180deg);
+}
+
 .form-check {
-    display: block;
-    margin-bottom: 0.5rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 0.65rem;
+    margin: 0.65rem 0.45rem 0;
+}
+
+.config-spacing-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin: 0.75rem 0 0;
+}
+
+.config-details .form-check-input {
+    position: static;
+    margin: 0.15rem 0 0;
+    padding: 0;
+    float: none;
+}
+
+.config-details .form-check {
+    padding-left: 0;
+    margin-left: 0.45rem;
+    margin-right: 0.45rem;
+}
+
+.config-details .option-label {
+    min-width: 0;
+    line-height: 1.3;
 }
 
 .spacing-text {
-    margin-right: 10px;
+    margin: 0;
 }
 
 .custom-select {
-    width: 60px;
+    width: 4.5rem;
+    justify-self: start;
 }
 
 .option-label {

@@ -26,7 +26,8 @@ const confirmBracketKeywordCache = {} as Record<string, RegExp>,
         }
         return stringToMatch.match(confirmBracketKeywordCache[whichKeyWord]);
     };
-let addExtraEndBlock: boolean; //Meant for parsing stuff within Zinc functions.
+let addExtraEndBlock = false; //Meant for parsing stuff within Zinc functions.
+void addExtraEndBlock;
 
 export const parseBracketContents = (
     bracketStr: string,
@@ -34,6 +35,7 @@ export const parseBracketContents = (
     startingDepth = 0,
     terminate = ''
 ) => {
+    void inName;
     let depth = startingDepth,
         lastDepthPoint = 0, //used for tracking regex keywords upon increasing the bracket depth
         wordDepth = 0,
@@ -96,13 +98,11 @@ export const parseBracketContents = (
                     bracketStr.substring(i - 1, j + 1)
                 )
             ) {
-                let endPos;
                 switch (keyWord) {
                     case 'else':
-                        endPos = j;
                         break;
                     default:
-                        endPos = getEndParenthesisIndex(
+                        getEndParenthesisIndex(
                             bracketStr.substring(j)
                         ); //fall through
                     case 'for':
@@ -159,6 +159,7 @@ const parseZincFunctions = (str: string) => {
         return funcStr;
     });
 };
+void parseZincFunctions;
 
 export const zincVarPrefix = 'KILL_THIS_ZINC_VAR_PREFIX_', //used to catch extra types that were chained with commas
     zincVarFinder = Array.from({ length: 4 }, (_, i) => {

@@ -78,7 +78,7 @@ export const parseFunctions = (functions: string, config: ConfigModel) => {
                         if (config.useAlias) {
                             returnEmmy = ':' + rtype;
                         } else {
-                            returnEmmy = `${indent}"---@return "${rtype}\n`;
+                            returnEmmy = `${indent}---@return ${rtype}`;
                         }
                         if (rtype === 'integer') {
                             contents = contents.replace(
@@ -118,7 +118,6 @@ export const parseFunctions = (functions: string, config: ConfigModel) => {
                         doEmmyParse('thistype', 'self');
                     }
                     if (!regexJass.noCaptureGroups.nothingKeyword.test(params)) {
-                        console.log('params:', params);
                         argsResult = params
                             .trim()
                             .replaceArray(

@@ -9,7 +9,7 @@ export const
 export const parseVariables = (variables: string) =>
     variables
         .replace(
-            /^( *local +)(.*)/gm,
+            /^( *local +)(?!function\b)(.*)/gm,
             (_, local, line) => local + parseVariable(line, true),
         )
         .replace(

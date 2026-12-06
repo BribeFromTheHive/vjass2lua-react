@@ -1,0 +1,311 @@
+import { describe, expect, it } from 'vitest';
+import { compileJassLines } from '../src/parsing-modules/syntax/lineCompiler.ts';
+import { canCompileJassLines } from '../src/parsing-modules/syntax/lineCompiler.ts';
+import { parseProgram } from '../src/parsing-modules/syntax/containerParser.ts';
+import { compileSource } from '../src/parsing-modules/compiler.ts';
+import { parsePostLocals } from '../src/parsing-modules/vjass/parse.vjass-misc.ts';
+import { parseFunctions } from '../src/parsing-modules/jass/parse.functions.ts';
+import { parseTextmacros } from '../src/parsing-modules/vjass/parse.textmacros.ts';
+import { transcompile } from '../src/parsing-modules/transcompile.ts';
+
+describe('line-oriented JASS compiler', () => {
+    it('compiles integer locals and boolean returns', () => {
+        const source = [
+            'function foo takes integer i returns boolean',
+            '    local integer j = i / 2',
+            '    return j == 1',
+            'endfunction',
+        ].join('\n');
+
+        expect(compileJassLines(source)).toBe([
+            '---@param i integer',
+            '---@return boolean',
+            'function foo(i)',
+            '    local j = i // 2',
+            '    return j == 1',
+            'end',
+        ].join('\n'));
+    });
+
+    it('compiles structured conditionals without matching a whole block', () => {
+        const source = [
+            'function choose takes integer value returns integer',
+            '    if value != 0 then',
+            '        return value',
+            '    else',
+            '        return 1',
+            '    endif',
+            'endfunction',
+        ].join('\n');
+
+        expect(compileJassLines(source)).toBe([
+            '---@param value integer',
+            '---@return integer',
+            'function choose(value)',
+            '    if value ~= 0 then',
+            '        return value',
+            '    else',
+            '        return 1',
+            '    end',
+            'end',
+        ].join('\n'));
+    });
+
+    it('does not rewrite numeric addition as string concatenation', () => {
+        const source = [
+            'function add takes integer a, integer b returns integer',
+            '    return a + b',
+            'endfunction',
+        ].join('\n');
+
+        expect(compileJassLines(source)).toContain('---@param a integer');
+        expect(compileJassLines(source)).toContain('---@param b integer');
+        expect(compileJassLines(source)).toContain('---@return integer');
+        expect(compileJassLines(source)).toContain('return a + b');
+        expect(compileJassLines(source)).not.toContain('return a .. b');
+    });
+
+    it('rewrites string concatenation while protecting numeric addition', () => {
+        const source = [
+            'function text takes string value returns string',
+            '    return value + "!"',
+            'endfunction',
+        ].join('\n');
+
+        expect(compileJassLines(source)).toContain('---@param value string');
+        expect(compileJassLines(source)).toContain('---@return string');
+        expect(compileJassLines(source)).toContain('return value .. "!"');
+
+        const arraySource = [
+            'function values takes integer array values returns nothing',
+            'endfunction',
+        ].join('\n');
+        expect(compileJassLines(arraySource)).toContain('---@param values integer[]');
+    });
+
+    it('keeps vJASS containers on the feature-specific compiler path', () => {
+        expect(canCompileJassLines('library Example\nendlibrary')).toBe(false);
+        expect(canCompileJassLines('function foo takes nothing returns nothing\nendfunction')).toBe(true);
+    });
+
+    it('builds a typed container tree instead of flattening all blocks into text', () => {
+        const source = [
+            'library Game initializer Init requires Core',
+            '    scope Empty',
+            '    endscope',
+            '    struct UnitData',
+            '        integer value',
+            '    endstruct',
+            '    module HasValue',
+            '        method get takes nothing returns integer',
+            '        endmethod',
+            '    endmodule',
+            '    function Init takes nothing returns nothing',
+            '    endfunction',
+            'endlibrary',
+            '//! textmacro MakeValue takes NAME',
+            'set $NAME = 1',
+            '//! endtextmacro',
+        ].join('\n');
+
+        const program = parseProgram(source);
+        expect(program.diagnostics).toEqual([]);
+        expect(program.children.map(({ kind }) => kind)).toEqual(['library', 'textmacro']);
+        expect(program.children[0].children.map(({ kind }) => kind)).toEqual([
+            'scope', 'struct', 'module', 'function',
+        ]);
+        expect(program.children[0].children[2].children.map(({ kind }) => kind)).toEqual(['method']);
+        expect(program.children[0].children[1].body).toContain('integer value');
+        expect(program.children[0].children[0].body).toBe('    ');
+        expect(program.children[1].header).toContain('textmacro MakeValue');
+    });
+
+    it('does not close a struct on keywords inside strings or comments', () => {
+        const source = [
+            'struct Example',
+            '    string text = "endstruct"',
+            '    // endstruct is only a comment',
+            'endstruct',
+        ].join('\n');
+
+        const program = parseProgram(source);
+        expect(program.diagnostics).toEqual([]);
+        expect(program.children).toHaveLength(1);
+        expect(program.children[0].body).toContain('"endstruct"');
+    });
+
+    it('selects the structural line compiler only for a valid ordinary JASS unit', () => {
+        const ordinary = compileSource('function foo takes nothing returns nothing\nendfunction');
+        expect(ordinary.processor).toBe('ast');
+        expect(ordinary.code).toContain('function foo()\nend');
+
+        const vjass = compileSource('library Broken\nfunction foo takes nothing returns nothing');
+        expect(vjass.processor).toBe('legacy');
+        expect(vjass.diagnostics).toEqual([
+            'Unclosed library at line 1',
+            'Unclosed function at line 2',
+        ]);
+    });
+
+    it('routes AST-capable source through the public transcompile entry point', () => {
+        const output = transcompile([
+            'function add takes integer a, integer b returns integer',
+            '    return a + b',
+            'endfunction',
+        ].join('\n'), {
+            spacing: 4,
+            config: { autoCopy: false, deleteEmmy: false, useAlias: false },
+            isConverted: { current: false },
+            prevText: { current: '' },
+        } as never);
+
+        expect(output).toContain('---@param a integer');
+        expect(output).toContain('function add(a, b)');
+        expect(output).toContain('return a + b');
+    });
+
+    it('recursively compiles library and scope containers through the AST', () => {
+        const result = compileSource([
+            'library Game initializer Init requires Core, optional Extras',
+            '    private function Init takes integer value returns boolean',
+            '        return value == 1',
+            '    endfunction',
+            'endlibrary',
+        ].join('\n'));
+
+        expect(result.processor).toBe('ast');
+        expect(result.code).toContain("OnInit('Game', function()");
+        expect(result.code).toContain("Require 'Core'");
+        expect(result.code).toContain("Require.optional 'Extras'");
+        expect(result.code).toContain('---@param value integer');
+        expect(result.code).toContain('local function Init(value)');
+    });
+
+    it('compiles struct fields and methods through the AST', () => {
+        const result = compileSource([
+            'struct Counter',
+            '    integer value',
+            '    method get takes nothing returns integer',
+            '        return this.value',
+            '    endmethod',
+            'endstruct',
+        ].join('\n'));
+
+        expect(result.processor).toBe('ast');
+        expect(result.code).toContain('Counter = Struct() ---@class Counter');
+        expect(result.code).toContain('thistype.value = nil ---@type integer');
+        expect(result.code).toContain('---@param self thistype');
+        expect(result.code).toContain('function thistype:get()');
+        expect(result.code).toContain('return self.value');
+    });
+
+    it('compiles modules, implements, interfaces, and textmacro expansions through the AST', () => {
+        const result = compileSource([
+            'module HasValue',
+            '    method get takes nothing returns integer',
+            '        return 1',
+            '    endmethod',
+            'endmodule',
+            'struct Counter',
+            '    implement HasValue',
+            'endstruct',
+            'interface Comparable',
+            'endinterface',
+            '//! textmacro DECLARE takes NAME',
+            'function $NAME$ takes nothing returns nothing',
+            'endfunction',
+            '//! endtextmacro',
+            '//! runtextmacro DECLARE(Init)',
+        ].join('\n'));
+
+        expect(result.processor).toBe('ast');
+        expect(result.code).toContain("vJass.module('HasValue'");
+        expect(result.code).toContain("vJass.implement('HasValue'");
+        expect(result.code).toContain('local Comparable = vJass.interface(true)');
+        expect(result.code).toContain('function Init()');
+        expect(result.code).not.toContain('textmacro DECLARE');
+    });
+
+    it('emits function interfaces as EmmyLua declarations', () => {
+        const result = compileSource('function interface Callback takes integer value returns boolean');
+
+        expect(result.processor).toBe('ast');
+        expect(result.code).toContain('---@class Callback:function --');
+    });
+
+    it('keeps operator-heavy structs on the mature compatibility path', () => {
+        const result = compileSource([
+            'struct Value',
+            '    method operator [] takes integer index returns integer',
+            '        return index',
+            '    endmethod',
+            'endstruct',
+        ].join('\n'));
+
+        expect(result.processor).toBe('legacy');
+    });
+
+    it('preserves the function keyword for scoped functions', () => {
+        const output = parsePostLocals([
+            'public function RegisterFromHook takes trigger whichTrig returns nothing',
+            '    call DoThing(whichTrig)',
+            'endfunction',
+        ].join('\n'));
+
+        expect(output).toContain('local function RegisterFromHook');
+        const compiled = parseFunctions(output, { useAlias: true } as never);
+        expect(compiled).toContain('local function RegisterFromHook');
+    });
+
+    it('emits standard EmmyLua parameter and return annotations for vJASS functions', () => {
+        const output = parseFunctions([
+            'function foo takes integer i, string message returns boolean',
+            '    return i == 1',
+            'endfunction',
+        ].join('\n'), { useAlias: false } as never);
+
+        expect(output).toContain('---@param i integer');
+        expect(output).toContain('---@param message string');
+        expect(output).toContain('---@return boolean');
+    });
+
+    it('expands split textmacros before Lua syntax validation', () => {
+        const output = parseTextmacros([
+            '--! textmacro OPEN_BLOCK',
+            'if enabled then',
+            '--! endtextmacro',
+            '--! runtextmacro OPEN_BLOCK()',
+        ].join('\n'));
+
+        expect(output).toContain('if enabled then');
+        expect(output).not.toContain('vJass.textmacro');
+        expect(output).not.toContain('runtextmacro');
+    });
+
+    it('preserves unresolved optional textmacros for other map modules', () => {
+        const output = parseTextmacros('--! runtextmacro optional SHARED_MACRO(foo)');
+
+        expect(output).toContain('vJass.runtextmacro("SHARED_MACRO", foo)');
+    });
+
+    it('lowers common brace-based Zinc before compiling through the AST', () => {
+        const result = compileSource([
+            '//! zinc',
+            'function add(int a, int b) -> int {',
+            '    if (a && b) {',
+            '        return a + b;',
+            '    }',
+            '    return 0;',
+            '}',
+            '//! endzinc',
+        ].join('\n'));
+
+        expect(result.processor).toBe('ast');
+        expect(result.diagnostics).toEqual([]);
+        expect(result.code).toContain('---@param a integer');
+        expect(result.code).toContain('---@param b integer');
+        expect(result.code).toContain('function add(a, b)');
+        expect(result.code).toContain('if a and b then');
+        expect(result.code).toContain('return a + b');
+    });
+});

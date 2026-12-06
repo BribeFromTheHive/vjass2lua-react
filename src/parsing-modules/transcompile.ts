@@ -9,7 +9,10 @@ import { parseLocals } from './vjass/parse.locals.ts';
 import { encoder } from './encoding/encoder.ts';
 import { decoder } from './encoding/decoder.ts';
 import { zincDispatcher } from './zinc/zincDispatcher.ts';
+import { parseZinc } from './zinc/parseZinc.ts';
 import { parseTextmacros } from './vjass/parse.textmacros.ts';
+import './regular-expressions/regex-interface.ts';
+import { compileSource } from './compiler.ts';
 
 /**
  * Control the logical order in which code conversion takes place.
@@ -22,10 +25,27 @@ export const transcompile = (
 ) => {
     prevText.current = script;
 
+    const pureResult = compileSource(script, { spacing, useAlias: config.useAlias });
+    if (pureResult.processor === 'line' || pureResult.processor === 'ast') {
+        let output = pureResult.code;
+        if (config.deleteEmmy) {
+            output = output.replace(/[ \t]*---@[^\r\n]*/g, '');
+        }
+        output += '\n--Conversion by vJass2Lua';
+        if (config.autoCopy && navigator.clipboard) {
+            navigator.clipboard.writeText(output).catch(console.error);
+        }
+        isConverted.current = true;
+        return output;
+    }
+
     const baseIndent = ' '.repeat(spacing);
 
     script = encoder(script, spacing, config);
 
+    // Zinc is a source-language container and must be lowered before the JASS
+    // passes run. The old call was disabled, leaving Zinc blocks unprocessed.
+    script = parseZinc(script, config, baseIndent);
     script = zincDispatcher(script, config);
     script = killSimpleJASSTokens(script, config);
     script = parseLocals(script);
@@ -35,10 +55,15 @@ export const transcompile = (
     script = parseTextmacros(script);
     script = parseClasses(script, baseIndent);
     script = parseFunctions(script, config);
+    script = script.replace(/\bthistype\.(end|else|elseif)\b/g, '$1');
+    if (config.deleteEmmy) {
+        script = script.replace(/[ \t]*---@[^\r\n]*/g, '');
+    }
 
     script = decoder(script);
 
-    if (config.autoCopy) {
+    script += '\n--Conversion by vJass2Lua';
+    if (config.autoCopy && navigator.clipboard) {
         navigator.clipboard.writeText(script).catch(console.error);
     }
     isConverted.current = true;

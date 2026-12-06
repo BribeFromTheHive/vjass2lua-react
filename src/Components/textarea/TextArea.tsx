@@ -1,69 +1,68 @@
 import { useContext } from 'react';
-import { transcompile } from '../../parsing-modules/transcompile.ts';
 import { ConfigContext } from '../../ConfigContext.ts';
 import MonacoEditor from '@monaco-editor/react';
-import { wireJASSTmGrammars } from 'monaco-jass-highlighter';
-import { loadWASM } from 'onigasm';
-import wasmURL from '../../../node_modules/onigasm/lib/onigasm.wasm?url';
-import * as monaco from 'monaco-editor';
-
-loadWASM(wasmURL).catch(console.error);
+import { registerJassLanguage } from '../../editor/jassLanguage.ts';
+import { registerLuaLanguage } from '../../editor/luaLanguage.ts';
+import { transcompile } from '../../parsing-modules/transcompile.ts';
 
 const options = {
     selectOnLineNumbers: true,
     roundedSelection: false,
     readOnly: false,
     cursorStyle: 'line',
+    ariaLabel: 'vJASS source editor',
 } as const;
 
 const EditorComponent = () => {
     const context = useContext(ConfigContext);
 
     return (
-        <MonacoEditor
-            width="100%"
-            height="400px"
-            language="jass"
-            theme="vs-dark"
-            value={context.codeInput}
-            options={options}
-            onMount={async (editor) => {
-                await wireJASSTmGrammars(editor).catch(console.error);
-
-                console.log(editor.getModel()?.getLanguageId());
-
-                console.log(
-                    monaco.languages
-                        .getLanguages()
-                        .some((lang) => lang.id === 'jass'),
-                );
-
-                editor.onDidPaste(async () => {
-                    const clipboardData = await navigator.clipboard.readText();
-                    const transpiledCode = transcompile(clipboardData, context);
-
-                    const range = editor.getModel()?.getFullModelRange();
-                    if (!range) {
-                        throw new Error('Range not defined for editor?');
-                    }
-
-                    // Replace the content of the editor with the transpiled code
-                    editor.executeEdits('', [
-                        {
-                            range,
-                            text: transpiledCode,
-                        },
-                    ]);
-
-                    // Update context with the transpiled code
-                    context.setCodeInput(transpiledCode);
-                });
-
-                editor.onDidChangeModelContent(() => {
-                    context.setCodeInput(editor.getValue());
-                });
-            }}
-        />
+        <div className="editor-shell" data-testid="jass-editor" data-language={context.sourceLanguage}>
+            <MonacoEditor
+                width="100%"
+                height="400px"
+                language={context.sourceLanguage}
+                theme="vs-dark"
+                value={context.codeInput}
+                options={options}
+                beforeMount={(monacoInstance) => {
+                    registerJassLanguage(monacoInstance);
+                    registerLuaLanguage(monacoInstance);
+                }}
+                onMount={(editor) => {
+                    editor.onDidChangeModelContent(() => {
+                        context.setCodeInput(editor.getValue());
+                        if (!context.isConverted.current && editor.getValue().trim()) {
+                            context.setNeedsConversion(true);
+                        }
+                    });
+                    editor.onDidPaste(() => {
+                        if (context.isConverted.current && !context.config.autoConvert) {
+                            context.isConverted.current = false;
+                            context.setSourceLanguage('jass');
+                        }
+                        const pasted = editor.getValue();
+                        if (!pasted.trim()) return;
+                        if (!context.config.autoConvert) {
+                            context.setNeedsConversion(true);
+                            context.setStatus({ kind: 'info', message: 'Ready to convert pasted vJASS.' });
+                            return;
+                        }
+                        try {
+                            const converted = transcompile(pasted, context);
+                            editor.setValue(converted);
+                            context.setNeedsConversion(false);
+                            context.isConverted.current = true;
+                            context.setSourceLanguage('lua');
+                            context.setStatus({ kind: 'success', message: 'Converted pasted vJASS to Lua.' });
+                        } catch (error) {
+                            console.error(error);
+                            context.setStatus({ kind: 'error', message: 'Conversion failed. Check the browser console for details.' });
+                        }
+                    });
+                }}
+            />
+        </div>
     );
 };
 

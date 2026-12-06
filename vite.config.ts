@@ -13,7 +13,6 @@ export default defineConfig({
                     cssWorker: [`${prefix}/language/css/css.worker`],
                     htmlWorker: [`${prefix}/language/html/html.worker`],
                     tsWorker: [`${prefix}/language/typescript/ts.worker`],
-                    luaWorker: [`${prefix}/language/lua/lua.worker`],
                     editorWorker: [`${prefix}/editor/editor.worker`],
                 },
             },

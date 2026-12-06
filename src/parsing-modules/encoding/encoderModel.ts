@@ -35,7 +35,6 @@ for (const { whichType, encoding } of packageConfigurations) {
         } /*else {
             switch (whichType) {
                 case 'Zinc': case 'ZincStruct': case 'ZincFunc':
-                    console.log(str);
             }
         }*/
         return code + (array.push(str) - 1);

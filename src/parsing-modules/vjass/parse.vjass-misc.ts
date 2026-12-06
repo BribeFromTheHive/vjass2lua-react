@@ -1,4 +1,5 @@
 import { regexJass } from '../regular-expressions/jass-expressions.ts';
+import '../regular-expressions/regex-interface.ts';
 
 export const parsePreLocals = (mainParsedStr: string) =>
     mainParsedStr

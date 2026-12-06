@@ -37,7 +37,6 @@ declare global {
 
 String.prototype.replaceArray = function (regExp, replacerFn) {
     return this.replace(regExp, (...args) => {
-        console.log(regExp, 'replacer args: ', ...args);
         return replacerFn(args.slice(1, -2), args[0], args.at(-2));
     });
 };

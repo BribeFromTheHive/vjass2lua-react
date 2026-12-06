@@ -1,10 +1,11 @@
 const Intro = () => (
     <p>
-        This conversion tool simplifies the process of transitioning your code
-        from vJass to Lua. To use it, paste your vJass code into the input
-        field, and the tool will automatically transcompile it. If the "Copy on
-        Convert" option is enabled, the converted Lua code will be directly
-        copied to your clipboard, streamlining the workflow.
+        This page converts pasted vJASS or Zinc source into candidate Warcraft
+        III Lua. It is a source transcompiler, not a map editor or whole-map
+        migration tool. Paste source into the editor, review the generated Lua
+        and annotations, then integrate and test it in a Lua-configured map.
+        If the "Copy on Convert" option is enabled, the result is also copied
+        to your clipboard.
     </p>
 );
 export default Intro;

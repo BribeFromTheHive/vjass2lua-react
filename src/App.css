@@ -1,8 +1,13 @@
 #root {
   width: 100%;
+    box-sizing: border-box;
   margin: 0 auto;
   padding: 1rem;
 }
+
+.app-header { margin: 0 0 1rem; }
+.app-header h1 { margin: 0; font-size: clamp(1.5rem, 4vw, 2.25rem); }
+.app-header p { margin: 0.25rem 0 0; opacity: 0.75; }
 
 .text-and-config {
   display: flex;
@@ -12,4 +17,28 @@
   height: 100%;
   flex-grow: 1;
   position: relative;
+    gap: 1rem;
+}
+
+.editor-shell {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    height: 400px;
+}
+
+.editor-shell .monaco-editor {
+    width: 100% !important;
+}
+
+.col-md-4 {
+    flex: 0 0 auto;
+    min-width: 0;
+}
+
+@media (max-width: 700px) {
+    #root { padding: 0.5rem; }
+    .text-and-config { flex-direction: column; }
+    .col-md-4 { width: 100%; }
+    .config-details-expanded { position: static; width: auto; }
 }

@@ -1,7 +1,7 @@
 export const configOptions = {
     autoConvert: {
         label: 'Convert on paste',
-        defaultValue: true,
+        defaultValue: false,
     },
     autoCopy: {
         label: 'Copy on convert',
@@ -35,7 +35,7 @@ export const configOptions = {
     },
     useAlias: {
         label: 'Use @type one-liner instead of multi-line @param',
-        defaultValue: true,
+        defaultValue: false,
     },
 } as const;
 

@@ -15,7 +15,6 @@ const find = {
 };
 
 export const encodeComments = (config: ConfigModel, mainParsedStr: string) => {
-    console.log('looking for comments in: ' + mainParsedStr);
     return mainParsedStr
         .replace(find.preprocessors, '$1--!')
         .replaceNamed(find.comments, ({ comment = '' }) =>

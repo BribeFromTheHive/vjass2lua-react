@@ -1,5 +1,6 @@
 import { pack } from './encoderModel.ts';
 import { ConfigModel } from '../../Components/configurables/config.model.ts';
+import { rewriteStringConcatenation } from '../syntax/sourceScanner.ts';
 
 const find = {
     postConcat: /" *\+/g,
@@ -9,7 +10,7 @@ const find = {
 };
 
 export const encodeStrings = (config: ConfigModel, mainParsedStr: string) =>
-    mainParsedStr
+    rewriteStringConcatenation(mainParsedStr)
         .replace(find.postConcat, '"..')
         .replace(find.preConcat, '.."')
         .replace(find.strings, (str) => pack.encode.string(config, str))
