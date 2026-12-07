@@ -54,10 +54,13 @@ String.prototype.repeatAction = function (
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     let str = this,
         tempStr: string;
+    const seen = new Set<string>();
     do {
+        if (seen.has(str)) return str;
+        seen.add(str);
         tempStr = str;
         str = action(str);
-    } while (tempStr !== str);
+    } while (tempStr !== str && seen.size < 256);
 
     return str;
 };

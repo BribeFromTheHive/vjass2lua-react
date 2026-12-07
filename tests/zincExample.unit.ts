@@ -1,0 +1,152 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import luaparse from 'luaparse';
+import { compileSource } from '../src/parsing-modules/compiler.ts';
+import { transcompile } from '../src/parsing-modules/transcompile.ts';
+
+const sourcePath = fileURLToPath(new URL('../benchmarks/Zinc/retrofade-full.txt', import.meta.url));
+const source = readFileSync(sourcePath, 'utf8');
+describe('Zinc example benchmark', () => {
+    it('lowers Zinc only between Zinc directives', () => {
+        const mixedSource = [
+            'function outside takes nothing returns nothing',
+            'endfunction',
+            '//! zinc',
+            'function inside() {',
+            '    integer value = 1;',
+            '}',
+            '//! endzinc',
+        ].join('\n');
+        const result = compileSource(mixedSource);
+
+        expect(result.processor).toBe('ast');
+        expect(result.code).toContain('function outside()');
+        expect(result.code).toContain('function inside()');
+        expect(result.code).not.toContain('//! zinc');
+    });
+
+    it('lowers Zinc blocks into the AST compiler', () => {
+        const result = compileSource(source);
+
+        expect(result.processor).toBe('ast');
+        expect(result.diagnostics).toEqual([]);
+        expect(result.code).toContain('local function onInit()');
+        expect(result.code).toContain('local DURATION = 2.00');
+        expect(result.code).toContain('local fog = {}');
+        expect(result.code).toContain('local units = {}');
+        expect(result.code.indexOf('local fog = {}')).toBeLessThan(result.code.indexOf('local function onInit()'));
+        expect(result.code).toContain('function retrofade.handler()');
+        expect(result.code).toContain('if retrofade.CamCheck(x, y) then');
+        expect(result.code).toContain("vJass.implement('RetroTimerModule', SCOPE_PREFIX, retrofade)");
+        expect(result.code).toContain("Require('Init vJass Libraries'); onInit()");
+        expect(result.code).not.toContain('local thistype');
+    });
+
+    it('keeps Zinc library variables local unless explicitly exported', () => {
+        const result = compileSource([
+            '//! zinc',
+            'library Visibility {',
+            '    player owner;',
+            '    private string label = "private";',
+            '    public constant integer Limit = 5;',
+            '    public integer Count = 1;',
+            '}',
+            '//! endzinc',
+        ].join('\n'));
+
+        expect(result.diagnostics).toEqual([]);
+        expect(result.code).toContain('local owner = nil');
+        expect(result.code).toContain('local label = "private"');
+        expect(result.code).not.toContain("SCOPE_PREFIX..'owner'");
+        expect(result.code).toContain("_G[SCOPE_PREFIX..'Limit'] = Limit");
+        expect(result.code).toContain("GlobalRemap(SCOPE_PREFIX..'Count'");
+    });
+
+    it('produces Lua without leaving Zinc syntax behind', () => {
+        const result = compileSource(source);
+
+        expect(result.code).not.toContain('//! zinc');
+        expect(result.code).not.toContain('static if');
+        expect(result.code).not.toContain('i:fog');
+        expect(() => luaparse.parse(result.code, { luaVersion: '5.2' })).not.toThrow();
+    });
+
+    it('keeps the UI compiler entry point safe for the benchmark resource', () => {
+        expect(() => compileSource(source)).not.toThrow();
+        expect(() => transcompile(source, {
+            spacing: 4,
+            config: {
+                autoConvert: false,
+                autoCopy: false,
+                commentDebug: true,
+                deleteComments: false,
+                deleteEmmy: false,
+                shouldDeleteLineBreaks: false,
+                avoidRepeatUntil: false,
+                deleteNatives: true,
+                useAlias: false,
+            },
+            isConverted: { current: false },
+            prevText: { current: '' },
+        } as never)).not.toThrow();
+    });
+
+    it('closes Zinc inline if/while blocks before following module methods', () => {
+        const sourceWithModule = [
+            '//! zinc',
+            'library RetroFade {',
+            '    public struct retrofade [] {',
+            '        private static method handler() -> boolean {',
+            '            if (to) while (i < 24) {',
+            '                if (i:fog <= fog[i - 12]) {',
+            '                    i:fog = fog[i - 12];',
+            '                } else i:fog -= fog[i - 6];',
+            '            }',
+            '            else while (i < 24) {',
+            '                i:fog += fog[i - 6];',
+            '            }',
+            '            return false;',
+            '        }',
+            '        module RetroTimerModule;',
+            '        static method CamCheck(real x) -> boolean {',
+            '            return x > 0;',
+            '        }',
+            '    }',
+            '}',
+            '//! endzinc',
+        ].join('\n');
+        const result = compileSource(sourceWithModule);
+
+        expect(result.processor).toBe('ast');
+        expect(result.diagnostics).toEqual([]);
+        expect(result.code).toContain("vJass.implement('RetroTimerModule'");
+        expect(result.code).toContain('function retrofade.CamCheck');
+        expect(() => luaparse.parse(result.code, { luaVersion: '5.2' })).not.toThrow();
+    });
+
+    it('lowers nested anonymous Zinc functions as Lua function expressions', () => {
+        const anonymousSource = [
+            '//! zinc',
+            'library AnonymousTest {',
+            '    public struct Demo [] {',
+            '        static method register() {',
+            '            TriggerAddAction(t, function() {',
+            '                integer value = 1;',
+            '                value += 1;',
+            '            });',
+            '        }',
+            '    }',
+            '}',
+            '//! endzinc',
+        ].join('\n');
+        const result = compileSource(anonymousSource);
+
+        expect(result.processor).toBe('ast');
+        expect(result.diagnostics).toEqual([]);
+        expect(result.code).toContain('TriggerAddAction(t, function()');
+        expect(result.code).toContain('value = value + 1');
+        expect(result.code).not.toContain('function anonymous');
+        expect(() => luaparse.parse(result.code, { luaVersion: '5.2' })).not.toThrow();
+    });
+});

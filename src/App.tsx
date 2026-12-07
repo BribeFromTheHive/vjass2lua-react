@@ -1,5 +1,4 @@
 import 'react';
-import ConfigComponent from './Components/configurables/config';
 import TextAreaComponent from './Components/textarea/TextArea';
 import EditorFooter from './Components/textarea/EditorFooter';
 import TopButtonsComponent from './Components/top-buttons/Buttons';
@@ -17,9 +16,8 @@ const App = () => {
                     <p>Transcompile vJASS and Zinc into Warcraft III Lua.</p>
                 </header>
                 <TopButtonsComponent />
-                <div className="text-and-config">
+                <div className="editor-area">
                     <TextAreaComponent />
-                    <ConfigComponent />
                 </div>
                 <EditorFooter />
             </ConfigContext.Provider>

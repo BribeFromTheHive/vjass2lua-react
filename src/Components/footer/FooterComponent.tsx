@@ -21,17 +21,24 @@ const FooterComponent = () => {
 
     return (
         <div className={'footer'}>
-            <div className={'tab-buttons'}>
+            <div className={'tab-buttons'} role="tablist" aria-label="Information">
                 {Object.entries(tabs).map(([id, { title }]) => (
                     <button
                         key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={selectedTab === id}
+                        aria-controls={`tab-panel-${id}`}
+                        className={selectedTab === id ? 'active' : ''}
                         onClick={() => setSelectedTab(id as TabId)}
                     >
                         {title}
                     </button>
                 ))}
             </div>
-            {React.createElement(tabs[selectedTab].component)}
+            <div id={`tab-panel-${selectedTab}`} role="tabpanel" className="tab-panel">
+                {React.createElement(tabs[selectedTab].component)}
+            </div>
         </div>
     );
 };

@@ -2,8 +2,11 @@ import { scanSource, type SourceToken } from './sourceScanner.ts';
 import { convertJASSTypeToLua } from '../parseHelpers.ts';
 
 export interface LineCompilerOptions {
+    scopePrefix?: string;
     spacing?: number;
     useAlias?: boolean;
+    integerNames?: Iterable<string>;
+    stringNames?: Iterable<string>;
 }
 
 const isWord = (token: SourceToken | undefined) => token?.kind === 'word';
@@ -18,7 +21,12 @@ const replaceTokenText = (
     source,
 );
 
-const expression = (source: string, integerContext: boolean, integerNames: Set<string>) => {
+const expression = (
+    source: string,
+    integerContext: boolean,
+    stringContext: boolean,
+    stringNames: Set<string>,
+) => {
     const normalized = source.trim();
     const tokens = scanSource(normalized).filter((token) => token.kind !== 'comment');
     const replacements: Array<[number, number, string]> = [];
@@ -29,30 +37,30 @@ const expression = (source: string, integerContext: boolean, integerNames: Set<s
             replacements.push([token.start, token.end, '//']);
         }
     }
-    let result = replaceTokenText(normalized, replacements);
+    const result = replaceTokenText(normalized, replacements);
     const concatTokens = scanSource(result).filter((token) => token.kind !== 'comment');
+    const concatReplacements: Array<[number, number, string]> = [];
     for (let i = 0; i < concatTokens.length; i++) {
         const token = concatTokens[i];
         if (token.kind !== 'operator' || token.text !== '+') continue;
         const left = concatTokens[i - 1];
         const right = concatTokens[i + 1];
-        if ((left?.kind === 'string' || right?.kind === 'string') &&
-            !(left?.kind === 'word' && integerNames.has(left.text)) &&
-            !(right?.kind === 'word' && integerNames.has(right.text))) {
-            result = result.slice(0, token.start) + '..' + result.slice(token.end);
+        const hasStringOperand = left?.kind === 'string' || right?.kind === 'string' ||
+            (left?.kind === 'word' && stringNames.has(left.text)) ||
+            (right?.kind === 'word' && stringNames.has(right.text));
+        if (stringContext || hasStringOperand) {
+            concatReplacements.push([token.start, token.end, '..']);
         }
     }
-    return result
-        .replaceAll(' and ', ' and ')
-        .replaceAll(' or ', ' or ')
-        .trim();
+    return replaceTokenText(result, concatReplacements).trim();
 };
 
 const parseParameters = (tokens: SourceToken[], start: number, end: number) => {
     const names: string[] = [];
     const integers = new Set<string>();
+    const strings = new Set<string>();
     const annotations: Array<{ name: string; type: string }> = [];
-    if (tokens[start]?.text === 'nothing') return { names, integers, annotations };
+    if (tokens[start]?.text === 'nothing') return { names, integers, strings, annotations };
     for (let i = start; i < end;) {
         if (tokens[i].text === ',') { i++; continue; }
         const type = tokens[i]?.text;
@@ -61,13 +69,14 @@ const parseParameters = (tokens: SourceToken[], start: number, end: number) => {
         if (!type || !name) break;
         names.push(name);
         if (type === 'integer') integers.add(name);
+        if (type === 'string') strings.add(name);
         annotations.push({
             name,
             type: `${convertJASSTypeToLua(type)}${isArray ? '[]' : ''}`,
         });
         i += isArray ? 3 : 2;
     }
-    return { names, integers, annotations };
+    return { names, integers, strings, annotations };
 };
 
 const sourceWithoutComment = (line: string) => {
@@ -83,7 +92,8 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
     const baseIndent = ' '.repeat(options.spacing ?? 4);
     const lines = source.split(/\r\n|\n|\r/);
     const output: string[] = [];
-    const integerNames = new Set<string>();
+    const integerNames = new Set(options.integerNames);
+    const stringNames = new Set(options.stringNames);
     let indent = 0;
     let returnType = 'nothing';
     let inGlobals = false;
@@ -102,6 +112,14 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
         }
         const first = tokens[0].text;
 
+        // Zinc anonymous functions are lowered to Lua function expressions.
+        // They are not JASS named-function declarations and must pass through
+        // without being rewritten as `function anonymous(...)`.
+        if (first === 'function' && tokens[1]?.text === '(') {
+            emit(expression(codeLine, false, false, stringNames));
+            continue;
+        }
+
         if (first === 'function') {
             const takes = tokens.findIndex((token) => token.text === 'takes');
             const returns = tokens.findIndex((token) => token.text === 'returns');
@@ -109,6 +127,7 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             const parameters = parseParameters(tokens, takes + 1, returns);
             returnType = tokens[returns + 1]?.text ?? 'nothing';
             parameters.integers.forEach((name) => integerNames.add(name));
+            parameters.strings.forEach((name) => stringNames.add(name));
             if (options.useAlias) {
                 const args = parameters.annotations
                     .map(({ name, type }) => `${name}: ${type}`)
@@ -129,6 +148,7 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             indent = 0;
             emit('end', 0);
             integerNames.clear();
+            stringNames.clear();
             returnType = 'nothing';
             continue;
         }
@@ -145,12 +165,26 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             continue;
         }
         if (inGlobals && isWord(tokens[0])) {
-            const declaration = tokens[0].text;
-            const name = tokens[1]?.text;
-            if (name && !['constant', 'public', 'private'].includes(declaration)) {
-            const assignment = codeLine.indexOf('=');
-            emit(`${name} = ${assignment >= 0 ? expression(codeLine.slice(assignment + 1), declaration === 'integer', integerNames) : 'nil'}`, 0);
+            const visibility = first === 'private' || first === 'public' ? first : undefined;
+            const typeIndex = visibility ? 1 : 0;
+            const constant = tokens[typeIndex]?.text === 'constant';
+            const declarationIndex = typeIndex + Number(constant);
+            const declaration = tokens[declarationIndex]?.text;
+            const isArray = tokens[declarationIndex + 1]?.text === 'array';
+            const name = tokens[declarationIndex + (isArray ? 2 : 1)]?.text;
+            if (name) {
+                const assignment = tokens.find((token) => token.text === '=');
                 if (declaration === 'integer') integerNames.add(name);
+                if (declaration === 'string') stringNames.add(name);
+                const value = assignment
+                    ? expression(codeLine.slice(assignment.end), declaration === 'integer', declaration === 'string', stringNames)
+                    : isArray ? '{}' : 'nil';
+                emit(`${visibility ? 'local ' : ''}${name} = ${value}`, 0);
+                if (visibility === 'public' && options.scopePrefix) {
+                    const key = `${options.scopePrefix}..'${name}'`;
+                    if (constant || isArray) emit(`_G[${key}] = ${name}`, 0);
+                    else emit(`GlobalRemap(${key}, function() return ${name} end, function(value) ${name} = value end)`, 0);
+                }
                 continue;
             }
         }
@@ -159,31 +193,33 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             const name = tokens[2]?.text ?? 'value';
             const assignment = codeLine.indexOf('=');
             if (type === 'integer') integerNames.add(name);
-            emit(`local ${name}${assignment >= 0 ? ` = ${expression(codeLine.slice(assignment + 1), type === 'integer', integerNames)}` : ''}`);
+            if (type === 'string') stringNames.add(name);
+            emit(`local ${name}${assignment >= 0 ? ` = ${expression(codeLine.slice(assignment + 1), type === 'integer', type === 'string', stringNames)}` : ''}`);
             continue;
         }
         if (first === 'set' || first === 'call') {
             const rest = codeLine.slice(first.length).trim();
             const assignment = rest.indexOf('=');
+            const target = assignment >= 0 ? rest.slice(0, assignment).trim() : '';
             emit(assignment >= 0
-                ? `${rest.slice(0, assignment).trim()} = ${expression(rest.slice(assignment + 1), integerNames.has(rest.slice(0, assignment).trim()), integerNames)}`
-                : expression(rest, false, integerNames));
+                ? `${target} = ${expression(rest.slice(assignment + 1), integerNames.has(target), stringNames.has(target), stringNames)}`
+                : expression(rest, false, false, stringNames));
             continue;
         }
         if (first === 'return') {
             const rest = codeLine.slice('return'.length).trim();
-            emit(rest ? `return ${expression(rest, returnType === 'integer', integerNames)}` : 'return');
+            emit(rest ? `return ${expression(rest, returnType === 'integer', returnType === 'string', stringNames)}` : 'return');
             continue;
         }
         if (first === 'if') {
             const then = codeLine.lastIndexOf('then');
-            emit(`if ${expression(codeLine.slice(2, then >= 0 ? then : undefined), false, integerNames)} then`);
+            emit(`if ${expression(codeLine.slice(2, then >= 0 ? then : undefined), false, false, stringNames)} then`);
             indent++;
             continue;
         }
         if (first === 'elseif') {
             indent--;
-            emit(`elseif ${expression(codeLine.slice('elseif'.length), false, integerNames)} then`);
+            emit(`elseif ${expression(codeLine.slice('elseif'.length), false, false, stringNames)} then`);
             indent++;
             continue;
         }
@@ -204,10 +240,10 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             continue;
         }
         if (first === 'exitwhen') {
-            emit(`if ${expression(codeLine.slice('exitwhen'.length), false, integerNames)} then break end`);
+            emit(`if ${expression(codeLine.slice('exitwhen'.length), false, false, stringNames)} then break end`);
             continue;
         }
-        emit(expression(codeLine, false, integerNames));
+        emit(expression(codeLine, false, false, stringNames));
     }
     while (output.at(-1) === '') output.pop();
     return output.join('\n');

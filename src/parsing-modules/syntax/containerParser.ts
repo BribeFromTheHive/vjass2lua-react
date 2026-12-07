@@ -59,10 +59,14 @@ const kindForStart = (words: SourceToken[], directiveName?: string): ContainerKi
     const values = words.map((word) => word.text);
     if (values[0] === 'globals') return 'globals';
     const functionIndex = values.indexOf('function');
-    if (functionIndex >= 0) {
+    const functionPrefix = values.slice(0, Math.max(functionIndex, 0));
+    const isFunctionHeader = functionIndex >= 0 && (
+        functionIndex === 0 || functionPrefix.every((value) => ['private', 'public', 'stub'].includes(value))
+    );
+    if (isFunctionHeader) {
         return values[functionIndex + 1] === 'interface' ? 'interface' : 'function';
     }
-    if (values[0] === 'method' || (values[0] === 'static' && values[1] === 'method')) return 'method';
+    if (values.includes('method')) return 'method';
     if (values[0] === 'library' || values[1] === 'library') return 'library';
     if (values[0] === 'scope' || values[1] === 'scope') return 'scope';
     if (values[0] === 'struct' || values[1] === 'struct') return 'struct';

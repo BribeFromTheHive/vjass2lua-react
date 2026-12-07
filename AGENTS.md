@@ -122,11 +122,17 @@ integrated derivative must be reviewed for license obligations.
 - Keep compiler logic independent from React components.
 - Prefer scanner/parser/AST passes over new catalogue-wide regular-expression
   rewrites.
+- Validate JASS semantics before emission. In particular, reject visibility
+  modifiers in top-level globals and require explicit `set` and `call` statement
+  prefixes; fatal diagnostics must leave the editor source unchanged.
 - The AST compiler phase is in `src/parsing-modules/syntax/astCompiler.ts`.
   It recursively handles ordinary functions, methods, globals, libraries,
   scopes, structs, modules, interfaces, and textmacro-expanded source, including
   standard EmmyLua parameter/return annotations. Common brace-based Zinc is
   lowered by `src/parsing-modules/syntax/zincLowerer.ts` before AST construction.
+  Struct and module methods rewrite unqualified references to declared members
+  as explicit `self.member` accesses, preserving local and parameter shadowing;
+  they do not inject `_ENV` by default.
   Operator-heavy struct/module bodies and unsupported Zinc forms deliberately
   fall back to the mature compatibility path until their dedicated emitters are
   implemented; this is a guarded fallback, not silent source deletion.

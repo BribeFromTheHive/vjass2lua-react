@@ -2,14 +2,73 @@
     grid-area: footer;
     display: flex;
     flex-direction: column;
+    min-width: 0;
+    width: 100%;
 }
 
 .footer .tab-buttons {
     display: flex;
     flex-direction: row;
+    align-items: stretch;
+    width: 100%;
+    min-width: 0;
+    gap: 0.35rem;
+    border-bottom: 1px solid #303b4e;
 }
 
 .footer .tab-buttons button {
-    flex: 1;
-    margin: 0.5rem;
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    padding: 0.65rem 0.45rem 0.55rem;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: clamp(0.58rem, 2.2vw, 0.9rem);
+    color: #8d9ab0;
+    background: transparent;
+    box-shadow: none;
+    transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+}
+
+.footer .tab-buttons button:hover {
+    color: #d7dfed;
+    border-bottom-color: #667995;
+    background: rgb(74 91 119 / 0.12);
+}
+
+.footer .tab-buttons button.active {
+    color: #e6efff;
+    border-bottom-color: #6ea8ff;
+    background: linear-gradient(180deg, rgb(77 112 161 / 0.2), transparent);
+}
+
+.footer .tab-buttons button:focus,
+.footer .tab-buttons button:focus-visible {
+    outline: none;
+    border-bottom-color: #6ea8ff;
+    box-shadow: none;
+}
+
+.tab-panel {
+    min-width: 0;
+    padding-top: 0.8rem;
+}
+
+@media (max-width: 500px) {
+    .footer .tab-buttons {
+        gap: 0.2rem;
+    }
+
+    .footer .tab-buttons button {
+        padding: 0.45rem 0.15rem;
+        letter-spacing: -0.02em;
+    }
+
+    .tab-panel {
+        padding-top: 0.65rem;
+    }
 }

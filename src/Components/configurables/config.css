@@ -1,144 +1,144 @@
-.config-details {
-    padding: 0.35rem;
-    display: block;
-    flex-grow: 0;
-    transition: width 0.3s ease-in-out;
-    max-height: 400px;
-    overflow-y: auto;
-    box-sizing: border-box;
-    background: #181a20;
-    border: 1px solid #2d3340;
-    border-radius: 6px;
-}
-
-.config-details-collapsed {
-    width: fit-content; /* just enough for its content */
-    white-space: nowrap; /* prevent content from wrapping */
-}
-
-.config-details-expanded {
-    width: min(360px, calc(100vw - 1.5rem));
-    white-space: normal; /* allow content to wrap */
-    max-width: 100%;
-    position: absolute; /* this positions the details box relative to .editor-config-area */
-    right: 0;
-    top: 0;
-    z-index: 20;
-    border-color: #3d4656;
-    box-shadow: 0 14px 34px rgb(0 0 0 / 45%);
-}
-
-details > summary {
-    list-style-type: none;
-}
-
-.config-summary {
-    display: flex;
+.config-trigger {
+    display: inline-flex;
     align-items: center;
-    gap: 0.6rem;
-    min-height: 2.4rem;
-    padding: 0.15rem 0.45rem;
+    justify-content: center;
+    flex: 0 0 1.8rem;
+    width: 1.8rem;
+    height: 1.8rem;
+    padding: 0;
+    border: 1px solid #3b4658;
+    border-radius: 5px;
+    background: #202a3a;
+    color: #9da8bb;
     cursor: pointer;
-    font-weight: 600;
-    color: #d7dce5;
+    transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.config-trigger:hover,
+.config-trigger:focus-visible {
+    border-color: #7d8ca5;
+    background: #2b3850;
+    color: #f0f3f8;
+    outline: none;
 }
 
 .config-icon {
-    font-size: 17px;
+    font-size: 14px;
     font-family: sans-serif;
-    color: #9da8bb;
 }
 
-.config-summary-copy {
+.config-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
     display: grid;
-    gap: 0.1rem;
-    line-height: 1.1;
+    place-items: center;
+    padding: 1rem;
+    background: rgb(5 8 14 / 72%);
+    backdrop-filter: blur(3px);
 }
 
-.config-summary-copy small {
+.config-modal {
+    width: min(440px, 100%);
+    max-height: min(600px, calc(100vh - 2rem));
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 1.1rem;
+    color: #d7dce5;
+    background: #181a20;
+    border: 1px solid #46536a;
+    border-radius: 12px;
+    box-shadow: 0 24px 70px rgb(0 0 0 / 55%), 0 0 0 1px rgb(255 255 255 / 0.04);
+}
+
+.config-modal-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-bottom: 0.9rem;
+    border-bottom: 1px solid #2d3340;
+}
+
+.config-modal-kicker {
     color: #8d98aa;
     font-size: 0.7rem;
-    font-weight: 400;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
 }
 
-.config-chevron {
-    margin-left: auto;
-    color: #8d98aa;
-    font-size: 1.1rem;
-    transition: transform 0.2s ease;
+.config-modal h2 {
+    margin: 0.25rem 0 0;
+    color: #f0f3f8;
+    font-size: 1.2rem;
 }
 
-.config-details[open] .config-chevron {
-    transform: rotate(180deg);
+.config-modal-close {
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 1px solid #3b4658;
+    border-radius: 6px;
+    color: #b7c1d1;
+    background: #222b3b;
+    font-size: 1.4rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.config-modal-close:hover,
+.config-modal-close:focus-visible {
+    border-color: #8b9bb4;
+    color: #fff;
+    outline: none;
+}
+
+.config-panel {
+    padding-top: 0.85rem;
 }
 
 .form-check {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-    gap: 0.65rem;
-    margin: 0.65rem 0.45rem 0;
-}
-
-.config-spacing-row {
-    display: inline-flex;
     align-items: center;
     gap: 0.65rem;
     margin: 0.75rem 0 0;
 }
 
-.config-details .form-check-input {
-    position: static;
-    margin: 0.15rem 0 0;
-    padding: 0;
-    float: none;
-}
-
-.config-details .form-check {
-    padding-left: 0;
-    margin-left: 0.45rem;
-    margin-right: 0.45rem;
-}
-
-.config-details .option-label {
-    min-width: 0;
-    line-height: 1.3;
-}
-
-.spacing-text {
-    margin: 0;
-}
-
-.custom-select {
-    width: 4.5rem;
-    justify-self: start;
-}
-
-.option-label {
-    display: inline-flex;
+.config-spacing-row {
+    display: flex;
     align-items: center;
-    white-space: pre-wrap;
-    word-break: break-word;
-    max-width: 100%;
+    justify-content: space-between;
+    gap: 0.65rem;
+    margin: 0;
+    padding-bottom: 0.85rem;
+    border-bottom: 1px solid #2d3340;
 }
 
-input[type='checkbox'] {
+.form-check-input {
     appearance: none;
-    border: 1px solid;
-    border-radius: 3px;
     width: 16px;
     height: 16px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid #66748c;
+    border-radius: 3px;
     cursor: pointer;
     outline: none;
-    transition: background-color 0.2s;
+    transition: background-color 0.2s, border-color 0.2s;
 }
 
-input[type='checkbox']:checked {
+.form-check-input:focus-visible {
+    box-shadow: 0 0 0 3px rgb(130 214 183 / 20%);
+}
+
+.form-check-input:checked {
     background-color: #4caf50;
-    border: 1px solid #4caf50;
+    border-color: #4caf50;
 }
 
-input[type='checkbox']:checked::after {
+.form-check-input:checked::after {
     content: '';
     display: block;
     width: 6px;
@@ -149,4 +149,37 @@ input[type='checkbox']:checked::after {
     position: relative;
     top: 50%;
     left: 50%;
+}
+
+.option-label {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    color: #c8d0dd;
+    line-height: 1.3;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.custom-select {
+    width: 4.75rem;
+    min-height: 1.9rem;
+    padding: 0.2rem 0.4rem;
+    color: #d7dce5;
+    background: #222b3b;
+    border: 1px solid #46536a;
+    border-radius: 5px;
+}
+
+@media (max-width: 700px) {
+    .config-modal-backdrop {
+        align-items: end;
+        padding: 0;
+    }
+
+    .config-modal {
+        width: 100%;
+        max-height: calc(100vh - 1rem);
+        border-radius: 12px 12px 0 0;
+    }
 }

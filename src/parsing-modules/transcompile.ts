@@ -14,6 +14,8 @@ import { parseTextmacros } from './vjass/parse.textmacros.ts';
 import './regular-expressions/regex-interface.ts';
 import { compileSource } from './compiler.ts';
 
+export const isGeneratedLua = (source: string) => /(?:^|\r?\n)--Conversion by vJass2Lua\s*$/u.test(source);
+
 /**
  * Control the logical order in which code conversion takes place.
  * This is not necessarily the only order in which to do things, but the aim is to ensure that code isn't getting
@@ -26,6 +28,16 @@ export const transcompile = (
     prevText.current = script;
 
     const pureResult = compileSource(script, { spacing, useAlias: config.useAlias });
+    if (pureResult.fatalDiagnostics?.length) {
+        throw new Error(pureResult.fatalDiagnostics.join('\n'));
+    }
+    // Advanced Zinc currently requires the compatibility compiler. Keep the
+    // source intact instead of sending it through the incomplete vJASS regex
+    // pipeline, which can loop on Zinc's short-form branches.
+    if (pureResult.processor === 'legacy' && /^\s*\/\/!\s*zinc\b/m.test(script)) {
+        isConverted.current = false;
+        return script;
+    }
     if (pureResult.processor === 'line' || pureResult.processor === 'ast') {
         let output = pureResult.code;
         if (config.deleteEmmy) {

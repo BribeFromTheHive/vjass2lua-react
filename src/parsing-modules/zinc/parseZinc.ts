@@ -121,13 +121,70 @@ export const parseZinc = (
         /^ *--! *zinc(.*?)^ *--! *endzinc/gms,
         (_, zincSource: string) => {
             const zincBracket =
-                /(?:(?<isFunction>\b(?<functionOrSomethin>function|method|operator)\b\s*(?<functionName>[\w$]+)?(?<operatorSymbols>[[\]=\s]*)\((?<args>[\w$\s,]*?)\)\s*(?:->\s*(?<returnType>[\w$]+))?)|(?<isNotFunction>\b(if|else|elseif|while)\b(?<startpadding0>\s*)\((?:(?!then)[^{;])*?\))?)(?<startpadding1>\s*){(?<startpadding2>\s*)(?<contents>[^{}]*?)(?<endpadding1>\s*)}(?:(?<endpadding2>\s*)(?<isElse>else(?:if)?))?/gms;
+                /(?:(?<isFunction>\b(?<functionOrSomethin>function|method|operator)\b\s*(?<functionName>[\w$]+)?(?<operatorSymbols>[[\]=\s]*)\((?<args>[\w$\s,]*?)\)\s*(?:->\s*(?<returnType>[\w$]+))?)|(?<isNotFunction>\b(?<name>if|else|elseif|while)\b(?<startpadding0>\s*)\((?:(?!then)[^{;])*?\))?)(?<startpadding1>\s*){(?<startpadding2>\s*)(?<contents>[^{}]*?)(?<endpadding1>\s*)}(?:(?<endpadding2>\s*)(?<isElse>else(?:if)?))?/gms;
             ///(?:(?<isFunction>\b(                   ?:function|method|operator)\b\s*(?<functionName>[\w$]+)?(?<operatorSymbols>[[\]=\s]*)\((?<args>[\w$\s,]*?)\)\s*(?:->\s*(?<returnType>[\w$]+))?)|(?<isNotFunction>\b(if|else|elseif|while)\b(?<startpadding0>\s*)\((?:(?!then)[^{;])*?\))?)(?<startpadding1>\s*){(?<startpadding2>\s*)(?<contents>[^{}]*?)(?<endpadding1>\s*)}(?:(?<endpadding2>\s*)(?<isElse>else(?:if)?))?/gms;
 
             ///(?:((\b(?:function|method|operator)\b\s*([\w$]+)?)([[\]=\s]*)\(([\w$\s,]*?)\)\s*(?:->\s*([\w$]+))?)|(\b(if|else|elseif|while)\b(\s*)(\((?:(?!then)[^{;])*?\))?))(\s*){(\s*)([^{}]*?)(\s*)}(?:(\s*)(else(?:if)?))?/gms;
             // corresponding information defined in the replacer function which uses this regular expression.
 
-            zincSource = zincSource
+            // Zinc permits a control-flow body to be written as one statement
+            // without braces.  Normalize those bodies before the block parser
+            // runs.  This is deliberately line-aware: a regex-only rewrite can
+            // accidentally consume the next `else` or a comment and leave the
+            // bracket parser with an unterminated construct.
+            const normalizeShortBodies = (source: string) => {
+                const lines = source.split(/(\r?\n)/);
+                for (let index = 0; index < lines.length; index += 2) {
+                    const line = lines[index];
+                    if (line == null || line.includes('{')) continue;
+
+                    const match = line.match(
+                        /^(\s*)(if|elseif|else)(\b[\s\S]*?)(;\s*(?:\/\/.*)?)\s*$/,
+                    );
+                    if (!match) continue;
+
+                    const [, indentation, keyword, remainder, terminator] =
+                        match;
+                    if (/^\s*(?:if|while|for)\b/.test(remainder)) continue;
+
+                    const conditionEnd =
+                        keyword === 'else'
+                            ? 0
+                            : getEndParenthesisIndex(remainder);
+                    if (keyword !== 'else' && conditionEnd < 0) continue;
+
+                    const condition =
+                        keyword === 'else'
+                            ? ''
+                            : remainder.slice(0, conditionEnd + 1);
+                    const body =
+                        keyword === 'else'
+                            ? remainder
+                            : remainder.slice(conditionEnd + 1);
+                    if (!body.trim() || body.trim().startsWith('{')) continue;
+
+                    lines[index] = `${indentation}${keyword}${condition} {${body}${terminator}}`;
+                }
+                return lines.join('');
+            };
+
+            const repeatZincAction = (
+                source: string,
+                action: (value: string) => string,
+            ) => {
+                let current = source;
+                const seen = new Set<string>();
+                for (let iteration = 0; iteration < 256; iteration += 1) {
+                    if (seen.has(current)) return current;
+                    seen.add(current);
+                    const next = action(current);
+                    if (next === current) return current;
+                    current = next;
+                }
+                return current;
+            };
+
+            zincSource = normalizeShortBodies(zincSource)
                 .replace(/\bconstant\s+/g, '')
                 .replace(
                     /(.?)(&&|\|\||!)(.?)/g,
@@ -208,9 +265,9 @@ export const parseZinc = (
                 Currently, finding it from block to block at random,
             */
 
-            zincSource = zincSource
-                .replace(/\belse\s*(?:static *)?if/g, 'elseif')
-                .repeatAction((str: string) => {
+            zincSource = repeatZincAction(
+                zincSource.replace(/\belse\s*(?:static *)?if/g, 'elseif'),
+                (str: string) => {
                     //Zinc allows people to write if (conds) action; instead of forcing if (cond) {action}, hence a lot more complexity here to add brackets.
                     str = str.replace(
                         /\b(if|elseif|else)\b((?:(?!then|if|else)[^{}])*?)(;|\b(?:while|for)\s*{\s*[^{}]*?\s*})/g,
@@ -445,9 +502,7 @@ export const parseZinc = (
                                                 contents + endpadding1
                                             }endwhile ${endpadding2}`;
                                         default:
-                                            throw new Error(
-                                                'something weird happened',
-                                            );
+                                            return wholeBracketMatch;
                                         //return name + startpadding0+condOrRange + contents+endpadding1+'end'+name;
                                     }
                                 }
@@ -456,7 +511,8 @@ export const parseZinc = (
                     //let what = str
                     //if (what !== str) logDiff(what, str);
                     return str;
-                });
+                },
+            );
             //Extract Zinc structs and handle the struct and library scopes separately.
             //console.log('zinc contents:',zincSource);
 

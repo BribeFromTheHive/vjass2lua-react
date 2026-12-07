@@ -9,15 +9,12 @@
 .app-header h1 { margin: 0; font-size: clamp(1.5rem, 4vw, 2.25rem); }
 .app-header p { margin: 0.25rem 0 0; opacity: 0.75; }
 
-.text-and-config {
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
+.editor-area {
+  display: block;
   width: 100%;
   height: 100%;
   flex-grow: 1;
   position: relative;
-    gap: 1rem;
 }
 
 .editor-shell {
@@ -31,14 +28,6 @@
     width: 100% !important;
 }
 
-.col-md-4 {
-    flex: 0 0 auto;
-    min-width: 0;
-}
-
 @media (max-width: 700px) {
     #root { padding: 0.5rem; }
-    .text-and-config { flex-direction: column; }
-    .col-md-4 { width: 100%; }
-    .config-details-expanded { position: static; width: auto; }
 }

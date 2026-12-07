@@ -83,6 +83,35 @@ describe('line-oriented JASS compiler', () => {
         expect(compileJassLines(arraySource)).toContain('---@param values integer[]');
     });
 
+    it('stress-tests typed concatenation and division across locals, assignments, returns, and globals', () => {
+        const source = [
+            'globals',
+            '    integer globalHalf = 7 / 2',
+            '    real realRatio = 7 / 2',
+            '    string globalText = "global:" + globalHalf',
+            'endglobals',
+            'function mixed takes integer i, real r, string prefix, string suffix returns string',
+            '    local integer half = i / 2',
+            '    local real ratio = r / 2',
+            '    local string left = prefix + i',
+            '    local string right = i + suffix',
+            '    set half = half / 2',
+            '    return left + right + "!"',
+            'endfunction',
+        ].join('\n');
+
+        const output = compileJassLines(source);
+        expect(output).toContain('globalHalf = 7 // 2');
+        expect(output).toContain('realRatio = 7 / 2');
+        expect(output).toContain('globalText = "global:" .. globalHalf');
+        expect(output).toContain('local half = i // 2');
+        expect(output).toContain('local ratio = r / 2');
+        expect(output).toContain('local left = prefix .. i');
+        expect(output).toContain('local right = i .. suffix');
+        expect(output).toContain('half = half // 2');
+        expect(output).toContain('return left .. right .. "!"');
+    });
+
     it('keeps vJASS containers on the feature-specific compiler path', () => {
         expect(canCompileJassLines('library Example\nendlibrary')).toBe(false);
         expect(canCompileJassLines('function foo takes nothing returns nothing\nendfunction')).toBe(true);
@@ -147,6 +176,39 @@ describe('line-oriented JASS compiler', () => {
         ]);
     });
 
+    it('rejects private globals outside a library or scope before emitting Lua', () => {
+        const result = compileSource([
+            'globals',
+            'private integer i',
+            'endglobals',
+        ].join('\n'));
+
+        expect(result.fatalDiagnostics).toContain("'private' globals are only valid inside a library or scope at line 2");
+        expect(result.code).toContain('private integer i');
+    });
+
+    it('requires explicit set and call statements in JASS functions', () => {
+        const result = compileSource([
+            'function invalid takes nothing returns nothing',
+            '    value = 1',
+            '    DoThing()',
+            'endfunction',
+        ].join('\n'));
+
+        expect(result.fatalDiagnostics).toContain("JASS assignments must use 'set' at line 2");
+        expect(result.fatalDiagnostics).toContain("JASS function calls must use 'call' at line 3");
+        expect(() => transcompile([
+            'function invalid takes nothing returns nothing',
+            '    value = 1',
+            'endfunction',
+        ].join('\n'), {
+            spacing: 4,
+            config: { autoCopy: false, deleteEmmy: false, useAlias: false },
+            isConverted: { current: false },
+            prevText: { current: '' },
+        } as never)).toThrow("JASS assignments must use 'set'");
+    });
+
     it('routes AST-capable source through the public transcompile entry point', () => {
         const output = transcompile([
             'function add takes integer a, integer b returns integer',
@@ -193,10 +255,40 @@ describe('line-oriented JASS compiler', () => {
 
         expect(result.processor).toBe('ast');
         expect(result.code).toContain('Counter = Struct() ---@class Counter');
-        expect(result.code).toContain('thistype.value = nil ---@type integer');
-        expect(result.code).toContain('---@param self thistype');
-        expect(result.code).toContain('function thistype:get()');
+        expect(result.code).toContain('Counter.value = nil ---@type integer');
+        expect(result.code).toContain('---@param self Counter');
+        expect(result.code).toContain('function Counter:get()');
         expect(result.code).toContain('return self.value');
+        expect(result.code).not.toContain('local _ENV =');
+    });
+
+    it('rewrites implicit struct and module members to explicit self references', () => {
+        const result = compileSource([
+            'struct Counter',
+            '    integer value',
+            '    string label',
+            '    method update takes integer amount returns integer',
+            '        set value = value / 2',
+            '        set label = label + value',
+            '        return value + amount',
+            '    endmethod',
+            'endstruct',
+            'module HasCount',
+            '    integer count',
+            '    method increment takes nothing returns integer',
+            '        set count = count + 1',
+            '        return count',
+            '    endmethod',
+            'endmodule',
+        ].join('\n'));
+
+        expect(result.processor).toBe('ast');
+        expect(result.code).toContain('self.value = self.value // 2');
+        expect(result.code).toContain('self.label = self.label .. self.value');
+        expect(result.code).toContain('return self.value + amount');
+        expect(result.code).toContain('self.count = self.count + 1');
+        expect(result.code).toContain('return self.count');
+        expect(result.code).not.toContain('local _ENV =');
     });
 
     it('compiles modules, implements, interfaces, and textmacro expansions through the AST', () => {
