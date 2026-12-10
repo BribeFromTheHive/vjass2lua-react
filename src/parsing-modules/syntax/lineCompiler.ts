@@ -2,7 +2,7 @@ import { scanSource, type SourceToken } from './sourceScanner.ts';
 import { convertJASSTypeToLua } from '../parseHelpers.ts';
 
 export interface LineCompilerOptions {
-    scopePrefix?: string;
+    publicPrefix?: string;
     spacing?: number;
     useAlias?: boolean;
     integerNames?: Iterable<string>;
@@ -10,6 +10,20 @@ export interface LineCompilerOptions {
 }
 
 const isWord = (token: SourceToken | undefined) => token?.kind === 'word';
+
+export const jassArrayInitializer = (type: string) => {
+    switch (type) {
+        case 'integer':
+        case 'real':
+            return '__jarray(0)';
+        case 'boolean':
+            return '__jarray(false)';
+        case 'string':
+            return "__jarray('')";
+        default:
+            return '{}';
+    }
+};
 
 const codeTokens = (line: string) => scanSource(line).filter((token) => token.kind !== 'comment');
 
@@ -178,10 +192,10 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
                 if (declaration === 'string') stringNames.add(name);
                 const value = assignment
                     ? expression(codeLine.slice(assignment.end), declaration === 'integer', declaration === 'string', stringNames)
-                    : isArray ? '{}' : 'nil';
+                    : isArray ? jassArrayInitializer(declaration) : 'nil';
                 emit(`${visibility ? 'local ' : ''}${name} = ${value}`, 0);
-                if (visibility === 'public' && options.scopePrefix) {
-                    const key = `${options.scopePrefix}..'${name}'`;
+                if (visibility === 'public' && options.publicPrefix) {
+                    const key = `'${options.publicPrefix}${name}'`;
                     if (constant || isArray) emit(`_G[${key}] = ${name}`, 0);
                     else emit(`GlobalRemap(${key}, function() return ${name} end, function(value) ${name} = value end)`, 0);
                 }

@@ -58,6 +58,12 @@
     padding-top: 0.8rem;
 }
 
+.example-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
 @media (max-width: 500px) {
     .footer .tab-buttons {
         gap: 0.2rem;

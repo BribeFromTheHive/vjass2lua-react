@@ -20,8 +20,8 @@ const App = () => {
                     <TextAreaComponent />
                 </div>
                 <EditorFooter />
+                <FooterComponent />
             </ConfigContext.Provider>
-            <FooterComponent />
         </div>
     );
 };

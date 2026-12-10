@@ -64,7 +64,7 @@ const EditorComponent = () => {
                     const updateDiagnostics = (source: string) => {
                         const model = editor.getModel();
                         if (!model) return;
-                        if (model.getLanguageId() === 'lua') {
+                        if (model.getLanguageId() === 'lua' || isGeneratedLua(source)) {
                             monacoInstance.editor.setModelMarkers(model, 'vjass2lua', []);
                             return;
                         }

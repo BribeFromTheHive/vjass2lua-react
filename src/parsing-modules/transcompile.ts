@@ -10,7 +10,7 @@ import { encoder } from './encoding/encoder.ts';
 import { decoder } from './encoding/decoder.ts';
 import { zincDispatcher } from './zinc/zincDispatcher.ts';
 import { parseZinc } from './zinc/parseZinc.ts';
-import { parseTextmacros } from './vjass/parse.textmacros.ts';
+import { expandTextmacros } from './syntax/textmacroExpander.ts';
 import './regular-expressions/regex-interface.ts';
 import { compileSource } from './compiler.ts';
 
@@ -53,7 +53,7 @@ export const transcompile = (
 
     const baseIndent = ' '.repeat(spacing);
 
-    script = encoder(script, spacing, config);
+    script = encoder(expandTextmacros(script).code, spacing, config);
 
     // Zinc is a source-language container and must be lowered before the JASS
     // passes run. The old call was disabled, leaving Zinc blocks unprocessed.
@@ -64,7 +64,6 @@ export const transcompile = (
     script = parseContainers(script, baseIndent);
     script = parseLoops(script, config);
     script = parseGlobals(script);
-    script = parseTextmacros(script);
     script = parseClasses(script, baseIndent);
     script = parseFunctions(script, config);
     script = script.replace(/\bthistype\.(end|else|elseif)\b/g, '$1');

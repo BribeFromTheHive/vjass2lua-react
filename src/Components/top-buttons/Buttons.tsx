@@ -1,7 +1,6 @@
 import { useContext } from 'react';
 import { ConfigContext } from '../../ConfigContext.ts';
-import { isGeneratedLua, transcompile } from '../../parsing-modules/transcompile.ts';
-import { diagnosticLines } from '../../parsing-modules/diagnostics.ts';
+import { convertEditorSource } from '../convertEditorSource.ts';
 import './buttons.css';
 
 const TopButtonsComponent = () => {
@@ -17,44 +16,6 @@ const TopButtonsComponent = () => {
         setNeedsConversion,
         setStatus,
     } = context;
-
-    const convert = () => {
-        if (!codeInput.trim()) {
-            setStatus({ kind: 'error', message: 'Paste or enter vJASS code first.' });
-            return;
-        }
-        if (isGeneratedLua(codeInput)) {
-            setSourceLanguage('lua');
-            setNeedsConversion(false);
-            setStatus({ kind: 'info', message: 'This code is already converted.' });
-            return;
-        }
-        try {
-            const converted = transcompile(codeInput, context);
-            if (converted === codeInput) {
-                setStatus({
-                    kind: 'info',
-                    message: 'Advanced Zinc was detected but could not be lowered to Lua yet.',
-                });
-                return;
-            }
-            setCodeInput(converted);
-            setSourceLanguage('lua');
-            setNeedsConversion(false);
-            isConverted.current = true;
-            setStatus({ kind: 'success', message: 'Converted to Lua.' });
-        } catch (error) {
-            console.error(error);
-            const message = error instanceof Error
-                ? error.message
-                : 'Conversion failed. Check the browser console for details.';
-            setStatus({
-                kind: 'error',
-                message,
-                lines: diagnosticLines([message]),
-            });
-        }
-    };
 
     const copy = async () => {
         try {
@@ -72,7 +33,7 @@ const TopButtonsComponent = () => {
             icon: '\u21e2',
             compactLabel: 'Lua',
             title: 'Convert vJASS or Zinc to Lua',
-            clickHandler: convert,
+            clickHandler: () => convertEditorSource(context),
         },
         {
             text: 'Revert to vJass',

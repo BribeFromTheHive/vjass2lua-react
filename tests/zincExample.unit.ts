@@ -33,9 +33,9 @@ describe('Zinc example benchmark', () => {
         expect(result.diagnostics).toEqual([]);
         expect(result.code).toContain('local function onInit()');
         expect(result.code).toContain('local DURATION = 2.00');
-        expect(result.code).toContain('local fog = {}');
-        expect(result.code).toContain('local units = {}');
-        expect(result.code.indexOf('local fog = {}')).toBeLessThan(result.code.indexOf('local function onInit()'));
+        expect(result.code).toContain('local fog = __jarray(0)');
+        expect(result.code).toContain('local units = __jarray(0)');
+        expect(result.code.indexOf('local fog = __jarray(0)')).toBeLessThan(result.code.indexOf('local function onInit()'));
         expect(result.code).toContain('function retrofade.handler()');
         expect(result.code).toContain('if retrofade.CamCheck(x, y) then');
         expect(result.code).toContain("vJass.implement('RetroTimerModule', SCOPE_PREFIX, retrofade)");
@@ -58,9 +58,9 @@ describe('Zinc example benchmark', () => {
         expect(result.diagnostics).toEqual([]);
         expect(result.code).toContain('local owner = nil');
         expect(result.code).toContain('local label = "private"');
-        expect(result.code).not.toContain("SCOPE_PREFIX..'owner'");
-        expect(result.code).toContain("_G[SCOPE_PREFIX..'Limit'] = Limit");
-        expect(result.code).toContain("GlobalRemap(SCOPE_PREFIX..'Count'");
+        expect(result.code).not.toContain("'Visibility_owner'");
+        expect(result.code).toContain("_G['Visibility_Limit'] = Limit");
+        expect(result.code).toContain("GlobalRemap('Visibility_Count'");
     });
 
     it('produces Lua without leaving Zinc syntax behind', () => {

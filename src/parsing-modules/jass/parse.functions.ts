@@ -150,7 +150,8 @@ export const parseFunctions = (functions: string, config: ConfigModel) => {
                             )})${returnEmmy}\n`;
                         }
                     } else {
-                        emmyResult = emmyAnnotations.join('\n') + returnEmmy;
+                        const annotations = [...emmyAnnotations, returnEmmy].filter(Boolean);
+                        emmyResult = annotations.length ? annotations.join('\n') + '\n' : '';
                     }
                     return `${
                         emmyResult + indent + func

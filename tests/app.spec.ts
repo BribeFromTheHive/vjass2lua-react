@@ -20,6 +20,17 @@ test.beforeEach(async ({ page }) => {
     await expect(editor(page)).toBeVisible();
 });
 
+for (const name of ['Damage Engine', 'RetroFade', 'Table']) {
+    test(`converts ${name} directly from Examples and can restore its source`, async ({ page }) => {
+        await page.getByRole('tab', { name: 'Examples' }).click();
+        await page.getByRole('button', { name, exact: true }).click();
+        await expect(page.getByRole('status')).toHaveText(`Converted ${name} to Lua.`);
+        await expect(page.getByTestId('jass-editor')).toHaveAttribute('data-language', 'lua');
+        await page.getByRole('button', { name: 'Revert to vJass' }).click();
+        await expect(page.getByTestId('jass-editor')).toHaveAttribute('data-language', 'jass');
+    });
+}
+
 test('registers Monaco as JASS and converts, prevents duplicate conversion, and reverts', async ({ page }) => {
     const errors: Error[] = [];
     page.on('pageerror', (error) => errors.push(error));

@@ -1,3 +1,5 @@
+import { scanSource } from './sourceScanner.ts';
+
 export interface TextmacroExpansionResult {
     code: string;
     diagnostics: string[];
@@ -19,6 +21,29 @@ const splitArguments = (source: string) => source
     .split(',')
     .map((argument) => argument.trim())
     .filter(Boolean);
+
+const invocationArguments = (source: string) => {
+    if (!source.trim()) return [];
+    const values: string[] = [];
+    const tokens = scanSource(source);
+    let start = 0;
+    let depth = 0;
+    for (const token of tokens) {
+        if (token.kind !== 'other') continue;
+        if (['(', '[', '{'].includes(token.text)) depth++;
+        if ([')', ']', '}'].includes(token.text)) depth--;
+        if (token.text !== ',' || depth !== 0) continue;
+        values.push(source.slice(start, token.start).trim());
+        start = token.end;
+    }
+    values.push(source.slice(start).trim());
+    return values.map((value) => {
+        const [token, next] = scanSource(value);
+        return token?.kind === 'string' && !next && value.startsWith('"') && value.endsWith('"')
+            ? value.slice(1, -1).replace(/\\(["\\])/gu, '$1')
+            : value;
+    });
+};
 
 const expandDefinition = (body: string, names: string[], values: string[]) => {
     names.forEach((name, index) => {
@@ -86,7 +111,7 @@ export const expandTextmacros = (source: string): TextmacroExpansionResult => {
                 return `${indent}vJass.runtextmacro("${name}"${suffix})`;
             }
             changed = true;
-            const values = splitArguments(rawArguments);
+            const values = invocationArguments(rawArguments);
             const indent = line.slice(0, line.length - line.trimStart().length);
             return expandDefinition(definition.body, definition.arguments, values)
                 .split('\n')
