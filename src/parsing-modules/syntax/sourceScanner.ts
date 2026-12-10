@@ -7,21 +7,67 @@ export interface SourceToken {
     end: number;
 }
 
+/** Whether a statement starts with a call target, including vJASS member and indexed receivers. */
+export const startsWithCall = (tokens: SourceToken[]) => {
+    let index = tokens[0]?.text === '.' ? 1 : 0;
+    if (tokens[index++]?.kind !== 'word') return false;
+    while (index < tokens.length) {
+        const next = tokens[index++].text;
+        if (next === '(') return true;
+        if (next === '.' || next === ':') {
+            if (tokens[index++]?.kind !== 'word') return false;
+        } else if (next === '[') {
+            let depth = 1;
+            while (index < tokens.length && depth) {
+                const token = tokens[index++].text;
+                if (token === '[') depth++;
+                if (token === ']') depth--;
+            }
+            if (depth) return false;
+        } else {
+            return false;
+        }
+    }
+    return false;
+};
+
+const characterEscapes: Record<string, string> = { "'": "'", '\\': '\\', n: '\n', r: '\r', t: '\t' };
+
+export const jassCharacterLiteral = (token: SourceToken) => {
+    if (token.kind !== 'string' || !token.text.startsWith("'") || !token.text.endsWith("'")) return undefined;
+    let value = '';
+    for (let index = 1; index < token.text.length - 1; index++) {
+        const char = token.text[index];
+        if (char === '\\' && ++index === token.text.length - 1) return undefined;
+        const decoded = char === '\\' ? characterEscapes[token.text[index]] : char;
+        if (decoded === undefined || decoded.charCodeAt(0) > 127) return undefined;
+        value += decoded;
+    }
+    return value;
+};
+
 /** A lexical scanner for transforms that must not touch comments or literals. */
-export const scanSource = (source: string): SourceToken[] => {
+export const scanSource = (source: string, language: 'jass' | 'lua' = 'jass'): SourceToken[] => {
     const tokens: SourceToken[] = [];
     let i = 0;
     while (i < source.length) {
         const start = i;
         const char = source[i];
         if (/\s/.test(char)) { i++; continue; }
-        if (source.startsWith('//', i)) {
+        if (language === 'lua' && source.startsWith('--[[', i)) {
+            const end = source.indexOf(']]', i + 4);
+            i = end < 0 ? source.length : end + 2;
+            tokens.push({ kind: 'comment', text: source.slice(start, i), start, end: i });
+            continue;
+        }
+        if (source.startsWith(language === 'lua' ? '--' : '//', i) ||
+            (language === 'jass' && source.startsWith('--!', i))) {
             i += 2;
             while (i < source.length && source[i] !== '\n') i++;
             tokens.push({ kind: 'comment', text: source.slice(start, i), start, end: i });
             continue;
         }
-        if (source.startsWith('/*', i)) {
+        if (language === 'jass' && source.startsWith('/*', i)) {
             i += 2;
             while (i < source.length && !source.startsWith('*/', i)) i++;
             i = Math.min(source.length, i + 2);
@@ -56,38 +102,17 @@ export const scanSource = (source: string): SourceToken[] => {
     return tokens;
 };
 
-const previousCode = (tokens: SourceToken[], index: number) => {
-    for (let i = index - 1; i >= 0; i--) if (tokens[i].kind !== 'comment') return tokens[i];
-    return undefined;
-};
-
-const nextCode = (tokens: SourceToken[], index: number) => {
-    for (let i = index + 1; i < tokens.length; i++) if (tokens[i].kind !== 'comment') return tokens[i];
-    return undefined;
-};
-
-/** Converts JASS string concatenation without changing comments or rawcodes. */
-export const rewriteStringConcatenation = (source: string): string => {
-    const tokens = scanSource(source);
-    const stringVariables = new Set<string>();
-    for (let i = 0; i + 1 < tokens.length; i++) {
-        if (tokens[i].kind === 'word' && tokens[i].text === 'string') {
-            const name = nextCode(tokens, i);
-            if (name?.kind === 'word') stringVariables.add(name.text);
-        }
-    }
-    const replacements: Array<[number, number, string]> = [];
-    tokens.forEach((token, index) => {
-        if (token.kind !== 'operator' || token.text !== '+') return;
-        const left = previousCode(tokens, index);
-        const right = nextCode(tokens, index);
-        const isString = (value: SourceToken | undefined) =>
-            (value?.kind === 'string' && value.text.startsWith('"')) ||
-            (value?.kind === 'word' && stringVariables.has(value.text));
-        if (isString(left) || isString(right)) replacements.push([token.start, token.end, '..']);
-    });
-    return replacements.reduceRight(
-        (result, [start, end, replacement]) => result.slice(0, start) + replacement + result.slice(end),
-        source,
-    );
-};
+/** Lower block comments before line-oriented parsing, without touching strings. */
+export const lowerBlockComments = (source: string) => scanSource(source)
+    .filter((token) => token.kind === 'comment' && token.text.startsWith('/*'))
+    .reduceRight((output, token) => {
+        const startOfLine = source.lastIndexOf('\n', token.start - 1) + 1;
+        const endOfLine = source.indexOf('\n', token.end);
+        const before = source.slice(startOfLine, token.start).trim();
+        const after = source.slice(token.end, endOfLine < 0 ? undefined : endOfLine).trim();
+        const lines = token.text.slice(2, -2).split('\n');
+        const replacement = before && after ? ' '
+            : after ? '\n'.repeat(lines.length - 1) + ' '
+            : lines.map((line) => `//${line}`).join('\n');
+        return output.slice(0, token.start) + replacement + output.slice(token.end);
+    }, source);

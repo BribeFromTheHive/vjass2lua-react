@@ -1,10 +1,13 @@
-import { scanSource, type SourceToken } from './sourceScanner.ts';
+import { jassCharacterLiteral, scanSource, type SourceToken } from './sourceScanner.ts';
 import { convertJASSTypeToLua } from '../parseHelpers.ts';
 
 export interface LineCompilerOptions {
     publicPrefix?: string;
     spacing?: number;
     useAlias?: boolean;
+    commentDebug?: boolean;
+    deleteNatives?: boolean;
+    avoidRepeatUntil?: boolean;
     integerNames?: Iterable<string>;
     stringNames?: Iterable<string>;
 }
@@ -35,17 +38,23 @@ const replaceTokenText = (
     source,
 );
 
-const expression = (
+export const expression = (
     source: string,
-    integerContext: boolean,
-    stringContext: boolean,
-    stringNames: Set<string>,
+    integerContext = false,
+    stringContext = false,
+    stringNames = new Set<string>(),
 ) => {
     const normalized = source.trim();
     const tokens = scanSource(normalized).filter((token) => token.kind !== 'comment');
     const replacements: Array<[number, number, string]> = [];
-    for (const token of tokens) {
+    for (const [index, token] of tokens.entries()) {
         if (token.kind === 'word' && token.text === 'null') replacements.push([token.start, token.end, 'nil']);
+        if (token.kind === 'word' && token.text === 'function' && tokens[index + 1]?.kind === 'word') {
+            replacements.push([token.start, tokens[index + 1].start, '']);
+        }
+        const literal = jassCharacterLiteral(token);
+        if (literal?.length === 1) replacements.push([token.start, token.end, String(literal.charCodeAt(0))]);
+        if (literal?.length === 4) replacements.push([token.start, token.end, `FourCC(${token.text})`]);
         if (token.kind === 'operator' && token.text === '!=') replacements.push([token.start, token.end, '~=']);
         if (integerContext && token.kind === 'operator' && token.text === '/') {
             replacements.push([token.start, token.end, '//']);
@@ -98,6 +107,44 @@ const sourceWithoutComment = (line: string) => {
     return comment ? line.slice(0, comment.start).trimEnd() : line;
 };
 
+const findLoopGuards = (lines: string[], avoidRepeatUntil: boolean) => {
+    const guards = new Map<number, { index: number; kind: 'head' | 'tail'; end: number }>();
+    const stack: Array<{ start: number; first?: number }> = [];
+    const keywords = lines.map((line) => codeTokens(line)[0]?.text);
+    let previous: number | undefined;
+    for (const [index, keyword] of keywords.entries()) {
+        if (!keyword) continue;
+        const loop = stack.at(-1);
+        if (loop && loop.first === undefined) loop.first = index;
+        if (keyword === 'loop') stack.push({ start: index });
+        if (keyword === 'endloop' && loop) {
+            stack.pop();
+            if (loop.first !== undefined && keywords[loop.first] === 'exitwhen') {
+                guards.set(loop.start, { index: loop.first, kind: 'head', end: index });
+            } else if (!avoidRepeatUntil && previous !== undefined && keywords[previous] === 'exitwhen') {
+                guards.set(loop.start, { index: previous, kind: 'tail', end: index });
+            }
+        }
+        previous = index;
+    }
+    return guards;
+};
+
+const continuationCondition = (condition: string) => {
+    const tokens = codeTokens(condition);
+    if (tokens[0]?.text === 'not' && tokens[1]?.text === '(') {
+        let depth = 0;
+        for (const [index, token] of tokens.entries()) {
+            if (token.text === '(') depth++;
+            if (token.text === ')' && --depth === 0) {
+                if (index === tokens.length - 1) return condition.slice(tokens[1].start);
+                break;
+            }
+        }
+    }
+    return `not (${condition})`;
+};
+
 /**
  * Compiles the ordinary JASS subset one line at a time.
  * It deliberately consumes tokens instead of matching a whole function with a regular expression.
@@ -105,6 +152,9 @@ const sourceWithoutComment = (line: string) => {
 export const compileJassLines = (source: string, options: LineCompilerOptions = {}) => {
     const baseIndent = ' '.repeat(options.spacing ?? 4);
     const lines = source.split(/\r\n|\n|\r/);
+    const loopGuards = findLoopGuards(lines, options.avoidRepeatUntil ?? false);
+    const movedExits = new Map([...loopGuards.values()].map((guard) => [guard.index, guard]));
+    const repeatConditions = new Map<number, string>();
     const output: string[] = [];
     const integerNames = new Set(options.integerNames);
     const stringNames = new Set(options.stringNames);
@@ -114,15 +164,27 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
 
     const emit = (line: string, level = indent) => output.push(baseIndent.repeat(Math.max(0, level)) + line);
 
-    for (const rawLine of lines) {
+    for (const [lineIndex, rawLine] of lines.entries()) {
         const line = sourceWithoutComment(rawLine);
-        const codeLine = line.trimStart();
+        let codeLine = line.trimStart();
         const comment = rawLine.slice(rawLine.indexOf(line) + line.length).trim();
-        const tokens = codeTokens(codeLine);
+        let tokens = codeTokens(codeLine);
         if (tokens.length === 0) {
             if (comment) emit('--' + comment.slice(2));
             else if (output.length && output.at(-1) !== '') output.push('');
             continue;
+        }
+        if (tokens[0].text === 'static' && tokens[1]?.text === 'if') {
+            codeLine = codeLine.slice(tokens[1].start);
+            tokens = codeTokens(codeLine);
+        }
+        if (tokens[0].text === 'debug' && tokens[1]) {
+            if (options.commentDebug !== false) {
+                emit('-- ' + codeLine);
+                continue;
+            }
+            codeLine = codeLine.slice(tokens[1].start);
+            tokens = codeTokens(codeLine);
         }
         const first = tokens[0].text;
 
@@ -134,7 +196,7 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             continue;
         }
 
-        if (first === 'function') {
+        if (first === 'function' || (first === 'native' && options.deleteNatives === false)) {
             const takes = tokens.findIndex((token) => token.text === 'takes');
             const returns = tokens.findIndex((token) => token.text === 'returns');
             const name = tokens[1]?.text ?? 'anonymous';
@@ -153,6 +215,13 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             } else {
                 parameters.annotations.forEach(({ name, type }) => emit(`---@param ${name} ${type}`, 0));
                 if (returnType !== 'nothing') emit(`---@return ${convertJASSTypeToLua(returnType)}`, 0);
+            }
+            if (first === 'native') {
+                emit(`function ${name}(${parameters.names.join(', ')}) end -- native stub`, 0);
+                integerNames.clear();
+                stringNames.clear();
+                returnType = 'nothing';
+                continue;
             }
             emit(`function ${name}(${parameters.names.join(', ')})`, 0);
             indent = 1;
@@ -176,6 +245,15 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
         }
         if (first === 'native') {
             emit('-- ' + line);
+            continue;
+        }
+        if (first === 'hook' && tokens[1] && tokens[2]) {
+            emit(`vJass.hook('${tokens[1].text}', ${codeLine.slice(tokens[2].start)})`);
+            continue;
+        }
+        if (first === 'keyword' || tokens[1]?.text === 'keyword') continue;
+        if (first === 'type' && tokens[2]?.text === 'extends') {
+            emit(`---@class ${tokens[1].text}: ${convertJASSTypeToLua(tokens[3]?.text ?? 'handle')}`);
             continue;
         }
         if (inGlobals && isWord(tokens[0])) {
@@ -212,12 +290,11 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             continue;
         }
         if (first === 'set' || first === 'call') {
-            const rest = codeLine.slice(first.length).trim();
-            const assignment = rest.indexOf('=');
-            const target = assignment >= 0 ? rest.slice(0, assignment).trim() : '';
-            emit(assignment >= 0
-                ? `${target} = ${expression(rest.slice(assignment + 1), integerNames.has(target), stringNames.has(target), stringNames)}`
-                : expression(rest, false, false, stringNames));
+            const assignment = first === 'set' ? tokens.find((token) => token.kind === 'operator' && token.text === '=') : undefined;
+            const target = codeLine.slice(first.length, assignment?.start).trim();
+            emit(assignment
+                ? `${expression(target)} = ${expression(codeLine.slice(assignment.end), integerNames.has(target), stringNames.has(target), stringNames)}`
+                : expression(target, false, false, stringNames));
             continue;
         }
         if (first === 'return') {
@@ -226,14 +303,15 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             continue;
         }
         if (first === 'if') {
-            const then = codeLine.lastIndexOf('then');
-            emit(`if ${expression(codeLine.slice(2, then >= 0 ? then : undefined), false, false, stringNames)} then`);
+            const then = tokens.find((token) => token.kind === 'word' && token.text === 'then');
+            emit(`if ${expression(codeLine.slice(2, then?.start), false, false, stringNames)} then`);
             indent++;
             continue;
         }
         if (first === 'elseif') {
             indent--;
-            emit(`elseif ${expression(codeLine.slice('elseif'.length), false, false, stringNames)} then`);
+            const then = tokens.find((token) => token.kind === 'word' && token.text === 'then');
+            emit(`elseif ${expression(codeLine.slice('elseif'.length, then?.start), false, false, stringNames)} then`);
             indent++;
             continue;
         }
@@ -245,16 +323,27 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
         }
         if (first === 'endif' || first === 'endloop') {
             indent--;
-            emit('end');
+            const condition = first === 'endloop' ? repeatConditions.get(lineIndex) : undefined;
+            emit(condition === undefined ? 'end' : `until ${condition}`);
             continue;
         }
         if (first === 'loop') {
-            emit('while true do');
+            const guard = loopGuards.get(lineIndex);
+            if (guard?.kind === 'head') {
+                const exit = sourceWithoutComment(lines[guard.index]).trimStart();
+                const condition = expression(exit.slice('exitwhen'.length), false, false, stringNames);
+                emit(`while ${continuationCondition(condition)} do`);
+            } else {
+                emit(guard?.kind === 'tail' ? 'repeat' : 'while true do');
+            }
             indent++;
             continue;
         }
         if (first === 'exitwhen') {
-            emit(`if ${expression(codeLine.slice('exitwhen'.length), false, false, stringNames)} then break end`);
+            const condition = expression(codeLine.slice('exitwhen'.length), false, false, stringNames);
+            const guard = movedExits.get(lineIndex);
+            if (guard?.kind === 'tail') repeatConditions.set(guard.end, condition);
+            if (!guard) emit(`if ${condition} then break end`);
             continue;
         }
         emit(expression(codeLine, false, false, stringNames));

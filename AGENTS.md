@@ -131,11 +131,10 @@ integrated derivative must be reviewed for license obligations.
   standard EmmyLua parameter/return annotations. Common brace-based Zinc is
   lowered by `src/parsing-modules/syntax/zincLowerer.ts` before AST construction.
   Struct and module methods rewrite unqualified references to declared members
-  as explicit `self.member` accesses, preserving local and parameter shadowing;
-  they do not inject `_ENV` by default.
-  Operator-heavy struct/module bodies and unsupported Zinc forms deliberately
-  fall back to the mature compatibility path until their dedicated emitters are
-  implemented; this is a guarded fallback, not silent source deletion.
+  as explicit Lua accesses, preserving local and parameter shadowing. Operator
+  bodies use explicit receiver parameters and do not inject `_ENV`.
+  The editor has no regex compatibility fallback: unsupported constructs
+  should produce a diagnostic rather than replace the source.
 - Preserve source locations in diagnostics and emitted comments where possible.
 - Treat unresolved optional macros as warnings or explicit unresolved nodes,
   not silently deleted code.

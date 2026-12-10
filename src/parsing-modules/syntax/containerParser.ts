@@ -61,7 +61,7 @@ const kindForStart = (words: SourceToken[], directiveName?: string): ContainerKi
     const functionIndex = values.indexOf('function');
     const functionPrefix = values.slice(0, Math.max(functionIndex, 0));
     const isFunctionHeader = functionIndex >= 0 && (
-        functionIndex === 0 || functionPrefix.every((value) => ['private', 'public', 'stub'].includes(value))
+        functionIndex === 0 || functionPrefix.every((value) => ['private', 'public', 'stub', 'constant'].includes(value))
     );
     if (isFunctionHeader) {
         return values[functionIndex + 1] === 'interface' ? 'interface' : 'function';
@@ -118,6 +118,7 @@ export const parseProgram = (source: string): ProgramNode => {
         if (!startsAtLine) continue;
 
         const tokenDirective = directive(token);
+        if (stack.at(-1)?.node.kind === 'novjass' && tokenDirective?.command !== 'endnovjass') continue;
         if (tokenDirective) {
             if (tokenDirective.command === 'endzinc' || tokenDirective.command === 'endnovjass' || tokenDirective.command === 'endtextmacro') {
                 closeNode(tokenDirective.command.slice(3) as ContainerKind, token);

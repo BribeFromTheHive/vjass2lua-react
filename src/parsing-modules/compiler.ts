@@ -4,23 +4,27 @@ import { canCompileAst, compileAstProgram } from './syntax/astCompiler.ts';
 import { expandTextmacros } from './syntax/textmacroExpander.ts';
 import { lowerZincBlocks } from './syntax/zincLowerer.ts';
 import { validateJassProgram } from './syntax/syntaxValidator.ts';
+import { lowerBlockComments } from './syntax/sourceScanner.ts';
 import luaparse from 'luaparse';
 
 export interface CompilerOptions {
     spacing?: number;
     useAlias?: boolean;
+    commentDebug?: boolean;
+    deleteNatives?: boolean;
+    avoidRepeatUntil?: boolean;
 }
 
 export interface CompilerResult {
     code: string;
-    processor: 'line' | 'ast' | 'legacy';
+    processor: 'line' | 'ast' | 'unsupported';
     diagnostics?: string[];
     fatalDiagnostics?: string[];
 }
 
 const validateGeneratedLua = (code: string) => {
     try {
-        luaparse.parse(code, { luaVersion: '5.2' });
+        luaparse.parse(code, { luaVersion: '5.3' });
         return [];
     } catch (error) {
         const parseError = error as { line?: number; message?: string };
@@ -30,20 +34,21 @@ const validateGeneratedLua = (code: string) => {
 
 /** Pure compiler entry point. It has no React, Monaco, or clipboard dependencies. */
 export const compileSource = (source: string, options: CompilerOptions = {}): CompilerResult => {
+    const original = source;
     const zincResult = lowerZincBlocks(source);
-    const macroResult = expandTextmacros(zincResult.code);
+    const macroResult = expandTextmacros(lowerBlockComments(zincResult.code));
     source = macroResult.code;
-    if (!zincResult.astEligible) {
-        return { code: source, processor: 'legacy', diagnostics: macroResult.diagnostics };
-    }
     const program = parseProgram(source);
     program.diagnostics.unshift(...zincResult.diagnostics, ...macroResult.diagnostics);
     program.diagnostics.push(...validateJassProgram(program));
-    const astCapable = canCompileAst(program);
-    const fatalDiagnostics = astCapable ? program.diagnostics : program.diagnostics.filter((diagnostic) =>
-        diagnostic.startsWith('JASS ') || diagnostic.startsWith("'private'") || diagnostic.startsWith("'public'"));
-    if (zincResult.astEligible && program.diagnostics.length === 0 && astCapable && program.children.some(({ kind }) =>
-        ['library', 'scope', 'globals', 'function', 'method', 'struct', 'module', 'interface'].includes(kind),
+    if (!canCompileAst(program) && program.diagnostics.length === 0) {
+        program.diagnostics.push('Unsupported source construct; conversion was not applied.');
+    }
+    if (program.diagnostics.length) {
+        return { code: original, processor: 'unsupported', diagnostics: program.diagnostics, fatalDiagnostics: program.diagnostics };
+    }
+    if (program.children.some(({ kind }) =>
+        ['library', 'scope', 'globals', 'function', 'method', 'struct', 'module', 'interface', 'novjass'].includes(kind),
     )) {
         const result = compileAstProgram(program, options);
         const luaDiagnostics = validateGeneratedLua(result.code);
@@ -54,8 +59,9 @@ export const compileSource = (source: string, options: CompilerOptions = {}): Co
             fatalDiagnostics: luaDiagnostics,
         };
     }
-    if (!canCompileJassLines(source) || program.diagnostics.length > 0) {
-        return { code: source, processor: 'legacy', diagnostics: program.diagnostics, fatalDiagnostics };
+    if (!canCompileJassLines(source)) {
+        const diagnostics = ['Unsupported source construct; conversion was not applied.'];
+        return { code: original, processor: 'unsupported', diagnostics, fatalDiagnostics: diagnostics };
     }
     const code = compileJassLines(source, options);
     const luaDiagnostics = validateGeneratedLua(code);
@@ -63,6 +69,6 @@ export const compileSource = (source: string, options: CompilerOptions = {}): Co
         code,
         processor: 'line',
         diagnostics: luaDiagnostics,
-        fatalDiagnostics: [...(fatalDiagnostics ?? []), ...luaDiagnostics],
+        fatalDiagnostics: luaDiagnostics,
     };
 };

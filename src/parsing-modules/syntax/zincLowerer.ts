@@ -1,10 +1,9 @@
-import { scanSource } from './sourceScanner.ts';
+import { scanSource, startsWithCall } from './sourceScanner.ts';
 
 export interface ZincLoweringResult {
     code: string;
     diagnostics: string[];
     changed: boolean;
-    astEligible: boolean;
 }
 
 type Block = 'library' | 'scope' | 'struct' | 'module' | 'function' | 'method' | 'anonymous' | 'if' | 'inline-if' | 'while';
@@ -74,22 +73,32 @@ const lowerExpression = (source: string) => {
     const replacements: Array<[number, number, string]> = [];
     for (let i = 0; i < tokens.length; i++) {
         const token = tokens[i];
-        if (token.kind === 'operator' && token.text === '&&') replacements.push([token.start, token.end, 'and']);
-        if (token.kind === 'operator' && token.text === '||') replacements.push([token.start, token.end, 'or']);
+        if (token.kind === 'operator' && ['&&', '||'].includes(token.text)) {
+            replacements.push([tokens[i - 1]?.end ?? token.start, tokens[i + 1]?.start ?? token.end,
+                token.text === '&&' ? ' and ' : ' or ']);
+        }
         if (token.kind === 'operator' && token.text === '!') replacements.push([token.start, token.end, 'not ']);
-        if (token.kind === 'word' && token.text === 'null') replacements.push([token.start, token.end, 'null']);
+        if (token.text === ':' && tokens[i - 1]?.kind === 'word' && tokens[i + 1]?.kind === 'word') {
+            const index = tokens[i - 1];
+            const array = tokens[i + 1];
+            replacements.push([index.start, array.end, `${array.text}[${index.text}]`]);
+            i++;
+        }
+        if (token.kind === 'operator' && ['+=', '-=', '*=', '/='].includes(token.text) && tokens[0]?.kind === 'word') {
+            const target = lowerExpression(source.slice(0, token.start)).trim();
+            replacements.push([tokens[i - 1].end, tokens[i + 1]?.start ?? token.end, ` = ${target} ${token.text[0]} `]);
+        }
     }
-    let result = replacements.reduceRight(
+    return replacements.reduceRight(
         (result, [start, end, replacement]) => result.slice(0, start) + replacement + result.slice(end),
         source,
     );
-    // Zinc's `index:key` notation means key[index]. This is applied only to
-    // expressions inside a Zinc block, never to surrounding JASS text.
-    const valueKey = /\b([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)/gu;
-    result = result.replace(valueKey, '$2[$1]');
-    result = result.replace(/\b([A-Za-z_$][\w$]*(?:\[[^\]]+\])?)\s*([+\-*/])=/gu, '$1 = $1 $2');
-    return result;
 };
+
+const isArrayDeclarator = (tokens: ReturnType<typeof scanSource>, index: number) =>
+    tokens[index]?.kind === 'word' && tokens[index + 1]?.text === '[' && tokens[index + 2]?.text === ']';
+
+const primitiveTypes = new Set(['int', 'bool', 'real', 'integer', 'boolean']);
 
 const conditionClose = (source: string, open: number) => {
     const tokens = scanSource(source.slice(open));
@@ -106,11 +115,12 @@ const conditionClose = (source: string, open: number) => {
 
 const lowerStatement = (source: string) => {
     const statement = lowerExpression(source).trim();
-    const statementWords = scanSource(statement).filter((token) => token.kind === 'word').map((token) => token.text);
-    if (statement.includes('=') && !['local', 'set', 'return', 'call', 'if', 'while', 'for', 'constant', 'integer', 'boolean', 'real', 'int', 'bool'].includes(statementWords[0] ?? '')) {
+    const tokens = scanSource(statement).filter((token) => token.kind !== 'comment');
+    const first = tokens[0]?.text ?? '';
+    if (tokens.some((token) => token.kind === 'operator' && token.text === '=') && !['local', 'set', 'return', 'call', 'if', 'while', 'for', 'constant', 'integer', 'boolean', 'real', 'int', 'bool'].includes(first)) {
         return `set ${statement}`;
     }
-    if (/^[A-Za-z_$][\w$]*\s*\(/u.test(statement) && statementWords[0] !== 'return') return `call ${statement}`;
+    if (first !== 'return' && startsWithCall(tokens)) return `call ${statement}`;
     return statement;
 };
 
@@ -130,9 +140,23 @@ const splitTopLevel = (source: string) => {
     return result.filter(Boolean);
 };
 
+const stripZincBlockComments = (source: string) => {
+    let inZinc = false;
+    return scanSource(source)
+        .filter((token) => {
+            if (token.kind !== 'comment') return false;
+            const text = token.text.trim();
+            if (text === '//! zinc' || text === '--! zinc') inZinc = true;
+            if (text === '//! endzinc' || text === '--! endzinc') inZinc = false;
+            return inZinc && text.startsWith('/*');
+        })
+        .reduceRight((code, { start, end, text }) =>
+            code.slice(0, start) + ' ' + '\n'.repeat(text.split('\n').length - 1) + code.slice(end), source);
+};
+
 /** Lowers the common brace-based Zinc subset into JASS before AST construction. */
 export const lowerZincBlocks = (source: string): ZincLoweringResult => {
-    const rawLines = source.split(/\r?\n/u);
+    const rawLines = stripZincBlockComments(source).split(/\r?\n/u);
     const lines: string[] = [];
     for (let index = 0; index < rawLines.length; index += 1) {
         let line = rawLines[index];
@@ -169,35 +193,15 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
     const diagnostics: string[] = [];
     let inZinc = false;
     let changed = false;
-    const astEligible = true;
     let indent = 0;
     let pendingIfElse = false;
     let closeInlineIfAfterWhile = false;
-    let inBlockComment = false;
     let pendingDeclarationType: string | undefined;
     const emit = (line: string, level = indent) => output.push(`${' '.repeat(4 * Math.max(level, 0))}${line}`);
 
     for (let lineNumber = 0; lineNumber < lines.length; lineNumber++) {
         const raw = lines[lineNumber];
         let codeLine = raw;
-        if (inZinc) {
-            if (inBlockComment) {
-                const commentEnd = codeLine.indexOf('*/');
-                if (commentEnd < 0) continue;
-                codeLine = codeLine.slice(commentEnd + 2);
-                inBlockComment = false;
-            }
-            const commentStart = codeLine.indexOf('/*');
-            if (commentStart >= 0) {
-                const commentEnd = codeLine.indexOf('*/', commentStart + 2);
-                if (commentEnd >= 0) {
-                    codeLine = `${codeLine.slice(0, commentStart)}${codeLine.slice(commentEnd + 2)}`;
-                } else {
-                    codeLine = codeLine.slice(0, commentStart);
-                    inBlockComment = true;
-                }
-            }
-        }
         const trimmed = codeLine.trim();
         if (trimmed === '//! zinc' || trimmed === '--! zinc') {
             inZinc = true;
@@ -226,9 +230,7 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
             codeLine = `${pendingDeclarationType} ${trimmed}`;
             if (trimmed.endsWith(';')) pendingDeclarationType = undefined;
         }
-        // Zinc-specific syntax is lowered here before the JASS AST is built.
-        // Keep the block AST-eligible; falling back to the legacy regex parser
-        // loses the block context and cannot safely handle Zinc short forms.
+        // Preserve Zinc block context while lowering short forms into JASS.
         const lineFragments = fragments(codeLine);
         for (let fragmentIndex = 0; fragmentIndex < lineFragments.length; fragmentIndex += 1) {
             const fragment = lineFragments[fragmentIndex];
@@ -253,7 +255,7 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
                 }
                 const next = lineFragments[fragmentIndex + 1]?.trim() ?? '';
                 if (block === 'anonymous') {
-                    const suffix = next.startsWith(')') ? next.replace(/;\s*$/u, '') : '';
+                    const suffix = next.startsWith(')') ? (next.endsWith(';') ? next.slice(0, -1) : next) : '';
                     emit(`end${suffix}`, indent);
                     if (suffix) fragmentIndex++;
                 } else if (block === 'if' && /^else\b/u.test(next)) {
@@ -302,7 +304,9 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
                 if (isLibraryInitializer) {
                     const index = libraryHeaders.get(indent - 1);
                     if (index !== undefined) {
-                        output[index] = output[index].replace(/\blibrary\s+\w+/u, '$& initializer onInit');
+                        const library = scanSource(output[index]);
+                        const name = library[library.findIndex((token) => token.text === 'library') + 1];
+                        output[index] = output[index].slice(0, name.end) + ' initializer onInit' + output[index].slice(name.end);
                     }
                 }
                 emit(isLibraryInitializer ? 'private function onInit takes nothing returns nothing' : lowered);
@@ -315,7 +319,14 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
             if (blockWord && (blockWord !== 'module' || hasOpeningBrace)) {
                 const block = blockWord as Block;
                 if (block === 'library') libraryHeaders.set(indent, output.length);
-                emit(header.replace(/\[\]/gu, '').replace(/\bconstant\s+/gu, ''));
+                const classTokens = scanSource(header);
+                const nameIndex = classTokens.findIndex((token) => token.text === block) + 1;
+                let declaration = isArrayDeclarator(classTokens, nameIndex)
+                    ? header.slice(0, classTokens[nameIndex].end) + header.slice(classTokens[nameIndex + 2].end)
+                    : header;
+                const constant = classTokens.find((token, index) => index < nameIndex && token.text === 'constant');
+                if (constant) declaration = declaration.slice(0, constant.start) + declaration.slice(constant.end).trimStart();
+                emit(declaration);
                 stack.push(block);
                 indent++;
                 continue;
@@ -342,7 +353,11 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
                     emit(lowerExpression(header));
                     continue;
                 }
-                emit(lowerStatement(clauses[0]));
+                const initializer = scanSource(clauses[0]);
+                const type = initializer[0];
+                emit(type && primitiveTypes.has(type.text) && initializer[1]?.kind === 'word'
+                    ? `local ${convertType(type.text)} ${lowerExpression(clauses[0].slice(type.end)).trim()}`
+                    : lowerStatement(clauses[0]));
                 emit('loop');
                 emit(`exitwhen not (${lowerExpression(clauses[1])})`, indent + 1);
                 indent++;
@@ -419,19 +434,26 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
                     const constant = flags.includes('constant') ? ' constant' : '';
                     emit('globals');
                     for (const declaration of splitTopLevel(header.slice(type.end))) {
-                        const array = /^([\w$]+)\s*\[\s*\]/u.exec(declaration);
-                        const declarator = array ? `array ${array[1]}${declaration.slice(array[0].length)}` : declaration;
+                        const declarationTokens = scanSource(declaration);
+                        const declarator = isArrayDeclarator(declarationTokens, 0)
+                            ? `array ${declarationTokens[0].text}${declaration.slice(declarationTokens[2].end)}`
+                            : declaration;
                         emit(`${visibility}${constant} ${convertType(type.text)} ${lowerExpression(declarator)}`);
                     }
                     emit('endglobals');
                     continue;
                 }
             }
-            let statement = lowerExpression(header);
-            statement = statement.replace(/\bconstant\s+/gu, '').replace(/\b(static\s+)?if\b/gu, 'if');
-            statement = statement.replace(/\b(public\s+)?(struct|module)(\s+[^\s{]+)\s*\[\]/gu, '$1$2$3');
-            statement = statement.replace(/\b(real|integer|boolean|int|bool)\s+([A-Za-z_$][\w$]*)\[\]/gu, '$1 array $2');
-            const statementWords = scanSource(statement).filter((token) => token.kind === 'word').map((token) => token.text);
+            const declarationTokens = scanSource(header);
+            const typeIndex = declarationTokens[0]?.text === 'constant' ? 1 : 0;
+            const type = declarationTokens[typeIndex];
+            const isArray = type && primitiveTypes.has(type.text) && isArrayDeclarator(declarationTokens, typeIndex + 1);
+            const declaration = isArray
+                ? `${type.text} array ${declarationTokens[typeIndex + 1].text}${header.slice(declarationTokens[typeIndex + 3].end)}`
+                : header.slice(declarationTokens[typeIndex]?.start ?? 0);
+            let statement = lowerExpression(declaration);
+            const statementTokens = scanSource(statement).filter((token) => token.kind !== 'comment');
+            const statementWords = statementTokens.filter((token) => token.kind === 'word').map((token) => token.text);
             const inCallable = stack.includes('function') || stack.includes('method') || stack.includes('anonymous');
             const declarationType = ['int', 'bool', 'real', 'integer', 'boolean'].includes(statementWords[0] ?? '')
                 ? statementWords[0]
@@ -442,7 +464,7 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
                 }
                 continue;
             }
-            if (statement.includes('=') && !['local', 'set', 'return', 'call', 'if', 'while', 'for', 'constant', 'integer', 'boolean', 'real', 'int', 'bool'].includes(statementWords[0] ?? '') && inCallable) {
+            if (statementTokens.some((token) => token.kind === 'operator' && token.text === '=') && !['local', 'set', 'return', 'call', 'if', 'while', 'for', 'constant', 'integer', 'boolean', 'real', 'int', 'bool'].includes(statementWords[0] ?? '') && inCallable) {
                 statement = `set ${statement}`;
             }
             if (inCallable && ['int', 'bool', 'real'].includes(statementWords[0] ?? '')) {
@@ -451,7 +473,7 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
             if (inCallable && ['integer', 'boolean', 'real'].includes(statementWords[0] ?? '') && !statement.startsWith('local ')) {
                 statement = `local ${statement}`;
             }
-            if (inCallable && /^[A-Za-z_$][\w$]*\s*\(/u.test(statement) && statementWords[0] !== 'return' && !statement.startsWith('call ')) {
+            if (inCallable && statementWords[0] !== 'return' && startsWithCall(statementTokens)) {
                 statement = `call ${statement}`;
             }
             if (statement.endsWith(';')) statement = statement.slice(0, -1).trimEnd();
@@ -463,6 +485,5 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
         code: output.join('\n'),
         diagnostics,
         changed,
-        astEligible,
     };
 };

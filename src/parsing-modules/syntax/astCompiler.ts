@@ -1,11 +1,14 @@
 import { convertJASSTypeToLua } from '../parseHelpers.ts';
 import { scanSource } from './sourceScanner.ts';
 import type { ContainerKind, ContainerNode, ProgramNode } from './ast.ts';
-import { compileJassLines, jassArrayInitializer } from './lineCompiler.ts';
+import { compileJassLines, expression, jassArrayInitializer } from './lineCompiler.ts';
 
 export interface AstCompilerOptions {
     spacing?: number;
     useAlias?: boolean;
+    commentDebug?: boolean;
+    deleteNatives?: boolean;
+    avoidRepeatUntil?: boolean;
 }
 
 export interface AstCompilerResult {
@@ -30,7 +33,7 @@ type CompileContext = {
 };
 
 const unsupportedKinds = new Set<ContainerKind>([
-    'zinc', 'novjass',
+    'zinc', 'textmacro',
 ]);
 
 const words = (source: string) => scanSource(source)
@@ -39,8 +42,6 @@ const words = (source: string) => scanSource(source)
 
 const indentCode = (code: string, level: number, spacing: string) =>
     code.split('\n').map((line) => line.trim() ? spacing.repeat(level) + line : line).join('\n');
-
-const trimTrailingBlankLines = (code: string) => code.replace(/\n+$/u, '');
 
 const replaceWord = (source: string, from: string, to: string) => {
     const replacements = scanSource(source)
@@ -52,6 +53,8 @@ const replaceWord = (source: string, from: string, to: string) => {
     );
 };
 
+const expressionPrefixes = new Set(['and', 'or', 'not', 'if', 'elseif', 'exitwhen', 'return', 'set', 'call']);
+
 const qualifyMemberReferences = (source: string, context: CompileContext, hasSelf: boolean, shadowed: Set<string>) => {
     if (!context.receiver) return source;
     const tokens = scanSource(source).filter((token) => token.kind !== 'comment');
@@ -62,7 +65,15 @@ const qualifyMemberReferences = (source: string, context: CompileContext, hasSel
         const previous = tokens[i - 1];
         const isCall = tokens[i + 1]?.text === '(';
         if (previous?.text === '.' || previous?.text === ':') {
-            if (previous.text === '.' && tokens[i - 2]?.text === 'self' && hasSelf &&
+            const receiver = tokens[i - 2];
+            const hasReceiver = receiver && (receiver.kind === 'word' && !expressionPrefixes.has(receiver.text) ||
+                receiver.text === ')' || receiver.text === ']');
+            if (!hasReceiver && previous.text === '.') {
+                const isStatic = context.staticFields?.has(token.text) || (isCall && context.staticMethods?.has(token.text));
+                const target = isStatic || !hasSelf ? context.receiver : 'self';
+                const separator = target === 'self' && isCall ? ':' : '.';
+                replacements.push([previous.start, previous.end, `${target}${separator}`]);
+            } else if (previous.text === '.' && receiver?.text === 'self' && hasSelf &&
                 isCall && context.instanceMethods?.has(token.text) && tokens[i - 3]?.text !== '.') {
                 replacements.push([previous.start, previous.end, ':']);
             }
@@ -84,7 +95,7 @@ const qualifyMemberReferences = (source: string, context: CompileContext, hasSel
 };
 
 const findFunctionHeader = (header: string) => {
-    const tokens = words(header);
+    const tokens = scanSource(header).filter((token) => token.kind !== 'comment').map((token) => token.text);
     const functionIndex = tokens.indexOf('function');
     const methodIndex = tokens.indexOf('method');
     const keywordIndex = functionIndex >= 0 ? functionIndex : methodIndex;
@@ -93,7 +104,8 @@ const findFunctionHeader = (header: string) => {
     const returnsIndex = tokens.indexOf('returns');
     if (!name || takesIndex < 0 || returnsIndex < 0) return undefined;
     return {
-        name,
+        name: name === 'operator' ? tokens.slice(keywordIndex + 2, takesIndex).join('') : name,
+        isOperator: name === 'operator',
         parameters: tokens.slice(takesIndex + 1, returnsIndex),
         returnType: tokens[returnsIndex + 1] ?? 'nothing',
         isPrivate: tokens.slice(0, keywordIndex).includes('private'),
@@ -155,16 +167,18 @@ const fieldDeclaration = (line: string) => {
     let index = 0;
     while (['constant', 'private', 'public', 'readonly', 'static', 'stub'].includes(tokenWords[index] ?? '')) index++;
     const type = tokenWords[index];
+    if (!type || controlWords.has(type) || type === 'keyword') return undefined;
     const isArray = tokenWords[index + 1] === 'array';
     const name = tokenWords[index + (isArray ? 2 : 1)];
     if (!type || !name || !/^[A-Za-z_$][\w$]*$/u.test(name)) return undefined;
-    const equals = line.indexOf('=');
+    if (tokens[index + (isArray ? 2 : 1)]?.text !== name) return undefined;
+    const equals = tokens.find((token) => token.kind === 'operator' && token.text === '=');
     return {
         name,
         isPrivate: tokenWords.slice(0, index).includes('private'),
         isStatic: tokenWords.slice(0, index).includes('static'),
         type: `${convertJASSTypeToLua(type)}${isArray ? '[]' : ''}`,
-        value: equals >= 0 ? line.slice(equals + 1).trim() : isArray ? jassArrayInitializer(type) : 'nil',
+        value: equals ? expression(line.slice(equals.end, tokens.at(-1)?.end)) : isArray ? jassArrayInitializer(type) : 'nil',
     };
 };
 
@@ -173,8 +187,10 @@ const renderClassRaw = (source: string, context: CompileContext, options: AstCom
     return source.split(/\r?\n/u).map((line) => {
         const trimmed = line.trim();
         if (!trimmed) return '';
-        if (/^implement(?:\s+optional)?\s+/u.test(trimmed)) {
-            const name = trimmed.split(/\s+/u).at(-1);
+        const tokens = words(trimmed);
+        if (tokens[1] === 'keyword' || tokens[0] === 'keyword') return '';
+        if (tokens[0] === 'implement') {
+            const name = tokens[tokens[1] === 'optional' ? 2 : 1];
             return name ? `${spacing.repeat(context.indent)}vJass.implement('${name}', ${context.scopePrefix ?? "''"}, ${context.receiver})` : '';
         }
         const field = fieldDeclaration(trimmed);
@@ -201,7 +217,7 @@ const renderClass = (
     const className = tokens[classIndex + 1] ?? 'Anonymous';
     const classScope = tokens.slice(0, classIndex).find((token) => token === 'public' || token === 'private') ?? '';
     const extendsIndex = tokens.indexOf('extends');
-    const base = extendsIndex >= 0 ? tokens[extendsIndex + 1] : '';
+    const base = extendsIndex >= 0 && tokens[extendsIndex + 1] !== 'array' ? tokens[extendsIndex + 1] : '';
     const fields = new Map<string, string>();
     const staticFields = new Set<string>();
     const privateFields = new Map<string, string>();
@@ -230,6 +246,15 @@ const renderClass = (
         if (index < 0) continue;
         const modifiers = tokens.slice(0, index);
         const isStatic = modifiers.includes('static');
+        if (tokens[index + 1] === 'operator') {
+            const operator = findFunctionHeader(child.header)?.name;
+            if (operator && !operator.startsWith('[')) {
+                const name = operator.endsWith('=') ? operator.slice(0, -1) : operator;
+                fields.set(name, 'any');
+                if (isStatic) staticFields.add(name);
+            }
+            continue;
+        }
         if (classKind === 'module' && modifiers.includes('private')) privateMethods.set(tokens[index + 1], isStatic);
         else if (isStatic) staticMethods.add(tokens[index + 1]);
         else instanceMethods.add(tokens[index + 1]);
@@ -301,6 +326,7 @@ const renderFunction = (
 ) => {
     const header = findFunctionHeader(node.header);
     if (!header) return undefined;
+    const spacing = ' '.repeat(options.spacing ?? 4);
     const resolveType = (type: string) => context.receiver ? replaceWord(type, 'thistype', context.receiver) : type;
     const params = parseParameters(header.parameters).map(({ name, type }) => ({ name, type: resolveType(type) }));
     const returnType = resolveType(convertJASSTypeToLua(header.returnType));
@@ -308,7 +334,8 @@ const renderFunction = (
     const isMethod = node.kind === 'method' || Boolean(context.classKind && headerWords.includes('method'));
     const methodIndex = headerWords.indexOf('method');
     const isStatic = methodIndex >= 0 && headerWords.slice(0, methodIndex).includes('static');
-    const methodParams = isMethod && !isStatic
+    const hasSelf = isMethod && (!isStatic || header.isOperator);
+    const methodParams = hasSelf
         ? [{ name: 'self', type: context.receiver ?? 'thistype' }, ...params]
         : params;
     const annotation = options.useAlias
@@ -333,7 +360,6 @@ const renderFunction = (
             return tokens[0] === 'local' && tokens[2] ? [tokens[2]] : [];
         }),
     ]);
-    const hasSelf = isMethod && !isStatic;
     const rawBody = qualifyMemberReferences(
         hasSelf ? replaceWord(node.body, 'this', 'self') : node.body,
         context,
@@ -372,7 +398,18 @@ const renderFunction = (
         ...options,
         integerNames: integerFields,
         stringNames: stringFields,
-    }), 1, ' '.repeat(options.spacing ?? 4));
+    }), 1, spacing);
+    if (header.isOperator && context.receiver) {
+        const setter = header.name.endsWith('=');
+        const args = methodParams.map(({ name }) => name).join(', ');
+        const indexOperator = header.name === '[]' || header.name === '[]=';
+        const member = setter ? '_setindex' : '_getindex';
+        const registration = setter ? '_operatorset' : '_operatorget';
+        const declaration = indexOperator
+            ? `rawset(${context.receiver}, '${member}', function(${args})`
+            : `${context.receiver}:${registration}('${setter ? header.name.slice(0, -1) : header.name}', function(${args})`;
+        return indentCode([annotation, declaration, body, 'end)'].filter(Boolean).join('\n'), context.indent, spacing);
+    }
     const code = [
         annotation,
         `${functionKeyword} ${functionName}(${(privateModuleMethod ? methodParams : params).map(({ name }) => name).join(', ')})`,
@@ -381,7 +418,7 @@ const renderFunction = (
         privateModuleMethod && isStatic && header.name === 'onInit' ? 'private.onInit = onInit' : '',
         publicExportName ? `_G['${publicExportName}'] = ${header.name}` : '',
     ].filter(Boolean).join('\n');
-    return indentCode(code, context.indent, ' '.repeat(options.spacing ?? 4));
+    return indentCode(code, context.indent, spacing);
 };
 
 const renderChildren = (
@@ -404,7 +441,7 @@ const renderChildren = (
     }
     const tail = program.source.slice(cursor, endPosition);
     if (tail.trim()) output.push(indentCode(compileJassLines(tail, options), context.indent, spacing));
-    return trimTrailingBlankLines(output.filter(Boolean).join('\n'));
+    return output.filter(Boolean).join('\n').trimEnd();
 };
 
 const renderNode = (
@@ -456,15 +493,16 @@ const renderNode = (
     if (node.kind === 'interface') {
         return renderInterface(node, context, options);
     }
+    if (node.kind === 'novjass') {
+        const lines = program.source.slice(node.location.start, node.location.end).split('\n');
+        return indentCode(lines.map((line) => '-- ' + line.trimEnd()).join('\n'), context.indent, spacing);
+    }
     return undefined;
 };
 
 export const canCompileAst = (program: ProgramNode) => {
     const visit = (node: ContainerNode): boolean => {
         if (unsupportedKinds.has(node.kind)) return false;
-        if ((node.kind === 'struct' || node.kind === 'module') && scanSource(node.body).some((token) => token.kind === 'word' && token.text === 'operator')) {
-            return false;
-        }
         return node.children.every(visit);
     };
     return program.children.every(visit);

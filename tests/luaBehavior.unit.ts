@@ -1,9 +1,20 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { lua, lauxlib, lualib, to_luastring, to_jsstring } from 'fengari';
 import { expect, it } from 'vitest';
 import { compileSource } from '../src/parsing-modules/compiler.ts';
 
-const runtimePlugin = new URL('../benchmarks/Lua-Core/vJass2Lua Runtime Plugin.lua', import.meta.url);
+const runtimePlugin = new URL('../benchmarks/fixtures/RuntimePlugin.lua', import.meta.url);
+// Model only the scheduler handoff the plugin uses to allow registrations.
+const scheduler = `
+    function OnInit(name, callback)
+        if callback then
+            plugin = coroutine.create(callback)
+            assert(coroutine.resume(plugin, {optionally = function() end}))
+        elseif name == "Init vJass Modules and Structs" then
+            coroutine.yield()
+        end
+    end
+`;
 
 const runLua = (...chunks: string[]) => {
     const state = lauxlib.luaL_newstate();
@@ -127,7 +138,7 @@ it('resolves bare and explicit struct members without changing the environment',
     `);
 });
 
-it.skipIf(!existsSync(runtimePlugin))('keeps private module members local without hiding struct members', () => {
+it('keeps private module members local without hiding struct members', () => {
     const code = compile(`module HasValue
         private integer calls = 0
         private method count takes nothing returns integer
@@ -146,20 +157,128 @@ it.skipIf(!existsSync(runtimePlugin))('keeps private module members local withou
         implement HasValue
         integer value = 9
     endstruct`);
-    // Model only the scheduler handoff the plugin uses to allow registrations.
-    runLua(`
-        function OnInit(name, callback)
-            if callback then
-                plugin = coroutine.create(callback)
-                assert(coroutine.resume(plugin, {optionally = function() end}))
-            elseif name == "Init vJass Modules and Structs" then
-                coroutine.yield()
-            end
-        end
-    `, readFileSync(runtimePlugin, 'utf8'), code, `
+    runLua(scheduler, readFileSync(runtimePlugin, 'utf8'), code, `
         assert(coroutine.resume(plugin))
         assert(First:get() == 6 and Second:get() == 10 and First:get() == 7)
         assert(First.value == 5 and First.count == nil and First.calls == nil)
         assert(count == nil and calls == nil)
     `);
+});
+
+it('emits operator callbacks and shorthand receivers without an environment', () => {
+    const code = compile(`struct OperatorDemo extends array
+        static integer value = 5
+        static method operator amount takes nothing returns integer
+            return value
+        endmethod
+        static method operator amount= takes integer next returns nothing
+            set value = next
+        endmethod
+        method operator [] takes integer index returns integer
+            return .amount + index
+        endmethod
+        method operator []= takes integer index, integer next returns nothing
+            set .amount = next - index
+        endmethod
+    endstruct`);
+    expect(code).not.toContain('_ENV');
+    runLua(scheduler, readFileSync(runtimePlugin, 'utf8'), code, `
+        assert(coroutine.resume(plugin))
+        assert(OperatorDemo.amount == 5)
+        OperatorDemo.amount = 8
+        assert(OperatorDemo.amount == 8)
+        local get = rawget(OperatorDemo, '_getindex')
+        local set = rawget(OperatorDemo, '_setindex')
+        assert(get(OperatorDemo, 4) == 12)
+        set(OperatorDemo, 3, 21)
+        assert(OperatorDemo.amount == 18)
+    `);
+});
+
+it('lowers a typed Zinc for loop without rewriting string contents', () => {
+    const code = compile(`//! zinc
+    function sum(integer limit) -> integer {
+        integer value = 0;
+        for (integer index = 1; index <= limit; index += 1) {
+            value += index;
+        }
+        Tracer.write("value += index:literal && other /* keep */");
+        return value;
+    }
+    //! endzinc`);
+    runLua(`Tracer = {write = function(label) assert(label == "value += index:literal && other /* keep */") end}`, code, 'assert(sum(4) == 10)');
+});
+
+it('emits ASCII characters and FourCC while preserving calls inside expressions and strings', () => {
+    const code = compile(`function FromCode takes nothing returns integer
+        call Trace("leave 'hfoo' and x=y unchanged")
+        return 'hfoo' + 'A'
+    endfunction
+    function GetCallback takes nothing returns code
+        return function FromCode
+    endfunction`);
+    expect(code).toContain("return FourCC('hfoo') + 65");
+    runLua(`
+        function FourCC(rawcode)
+            assert(rawcode == "hfoo")
+            return 42
+        end
+        function Trace(value)
+            assert(value == "leave 'hfoo' and x=y unchanged")
+        end
+    `, code, 'assert(GetCallback() == FromCode and GetCallback()() == 107)');
+    const qualified = compile(`function Calls takes nothing returns integer
+        call Receiver.ping()
+        if (Receiver.ready()) then
+            return Receiver.value()
+        endif
+        return 0
+    endfunction`);
+    runLua(`
+        local called = false
+        Receiver = {
+            ping = function() called = true end,
+            ready = function() return called end,
+            value = function() return 7 end,
+        }
+    `, qualified, 'assert(Calls() == 7)');
+});
+
+it('uses while for a leading exit, repeat for a trailing exit, and keeps other breaks', () => {
+    const source = `function Head takes integer value returns integer
+        loop
+            // A comment does not make this a mid-loop guard.
+            exitwhen not (value < 4)
+            set value = value + 1
+            exitwhen value == 3
+        endloop
+        return value
+    endfunction
+    function Tail takes integer value returns integer
+        loop
+            set value = value + 1
+            exitwhen value >= 3
+        endloop
+        return value
+    endfunction
+    function Middle takes integer value returns integer
+        loop
+            set value = value + 1
+            exitwhen value >= 3
+            set value = value + 1
+        endloop
+        return value
+    endfunction`;
+    const code = compile(source);
+    expect(code).toContain('while (value < 4) do');
+    expect(code).toContain('if value == 3 then break end');
+    expect(code).toContain('repeat');
+    expect(code).toContain('until value >= 3');
+    expect(code).toContain('while true do');
+    const withoutRepeat = compileSource(source, { avoidRepeatUntil: true });
+    expect(withoutRepeat.fatalDiagnostics).toEqual([]);
+    expect(withoutRepeat.code).not.toContain('repeat');
+    for (const output of [code, withoutRepeat.code]) {
+        runLua(output, 'assert(Head(1) == 3 and Head(5) == 5 and Tail(1) == 3 and Tail(5) == 6 and Middle(0) == 3)');
+    }
 });

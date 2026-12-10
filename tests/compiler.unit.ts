@@ -3,12 +3,34 @@ import { compileJassLines } from '../src/parsing-modules/syntax/lineCompiler.ts'
 import { canCompileJassLines } from '../src/parsing-modules/syntax/lineCompiler.ts';
 import { parseProgram } from '../src/parsing-modules/syntax/containerParser.ts';
 import { compileSource } from '../src/parsing-modules/compiler.ts';
-import { parsePostLocals } from '../src/parsing-modules/vjass/parse.vjass-misc.ts';
-import { parseFunctions } from '../src/parsing-modules/jass/parse.functions.ts';
-import { parseTextmacros } from '../src/parsing-modules/vjass/parse.textmacros.ts';
 import { transcompile } from '../src/parsing-modules/transcompile.ts';
 
 describe('line-oriented JASS compiler', () => {
+    it.each(['Ping()', 'this.ping()', '.ping()', 'items[index].ping()', 'debug this.ping()'])(
+        'requires call before a standalone JASS invocation: %s', (statement) => {
+            const source = `struct Demo
+                method invoke takes nothing returns nothing
+                    ${statement}
+                endmethod
+            endstruct`;
+            const result = compileSource(source);
+            expect(result.fatalDiagnostics).toContain("JASS function calls must use 'call' at line 3");
+            expect(result.code).toBe(source);
+        },
+    );
+
+    it('requires a function invocation after call', () => {
+        const result = compileSource('function Demo takes nothing returns nothing\ncall value\nendfunction');
+        expect(result.fatalDiagnostics).toContain("JASS 'call' must be followed by a function call at line 2");
+    });
+
+    it.each(["''", "'AB'", "'ABC'", "'ABCDE'"])('rejects invalid rawcode %s before Lua emission', (literal) => {
+        const source = `globals\ninteger value = ${literal}\nendglobals`;
+        const result = compileSource(source);
+        expect(result.fatalDiagnostics).toContain('JASS character literals must contain exactly 1 or 4 ASCII characters at line 2');
+        expect(result.code).toBe(source);
+    });
+
     it('compiles integer locals and boolean returns', () => {
         const source = [
             'function foo takes integer i returns boolean',
@@ -169,7 +191,7 @@ describe('line-oriented JASS compiler', () => {
         expect(ordinary.code).toContain('function foo()\nend');
 
         const vjass = compileSource('library Broken\nfunction foo takes nothing returns nothing');
-        expect(vjass.processor).toBe('legacy');
+        expect(vjass.processor).toBe('unsupported');
         expect(vjass.diagnostics).toEqual([
             'Unclosed library at line 1',
             'Unclosed function at line 2',
@@ -325,7 +347,7 @@ describe('line-oriented JASS compiler', () => {
         expect(result.code).toContain('---@class Callback:function --');
     });
 
-    it('keeps operator-heavy structs on the mature compatibility path', () => {
+    it('emits index operators through the AST without a dynamic environment', () => {
         const result = compileSource([
             'struct Value',
             '    method operator [] takes integer index returns integer',
@@ -334,27 +356,31 @@ describe('line-oriented JASS compiler', () => {
             'endstruct',
         ].join('\n'));
 
-        expect(result.processor).toBe('legacy');
+        expect(result.processor).toBe('ast');
+        expect(result.fatalDiagnostics).toEqual([]);
+        expect(result.code).toContain("rawset(Value, '_getindex', function(self, index)");
+        expect(result.code).not.toContain('_ENV');
     });
 
     it('preserves the function keyword for scoped functions', () => {
-        const output = parsePostLocals([
+        const { code } = compileSource([
+            'library Demo',
             'public function RegisterFromHook takes trigger whichTrig returns nothing',
             '    call DoThing(whichTrig)',
             'endfunction',
+            'endlibrary',
         ].join('\n'));
 
-        expect(output).toContain('local function RegisterFromHook');
-        const compiled = parseFunctions(output, { useAlias: true } as never);
-        expect(compiled).toContain('local function RegisterFromHook');
+        expect(code).toContain('local function RegisterFromHook');
+        expect(code).toContain("_G['Demo_RegisterFromHook'] = RegisterFromHook");
     });
 
     it('emits standard EmmyLua parameter and return annotations for vJASS functions', () => {
-        const output = parseFunctions([
+        const { code: output } = compileSource([
             'function foo takes integer i, string message returns boolean',
             '    return i == 1',
             'endfunction',
-        ].join('\n'), { useAlias: false } as never);
+        ].join('\n'), { useAlias: false });
 
         expect(output).toContain('---@param i integer');
         expect(output).toContain('---@param message string');
@@ -362,20 +388,28 @@ describe('line-oriented JASS compiler', () => {
     });
 
     it('expands split textmacros before Lua syntax validation', () => {
-        const output = parseTextmacros([
+        const { code: output, fatalDiagnostics } = compileSource([
             '--! textmacro OPEN_BLOCK',
             'if enabled then',
             '--! endtextmacro',
+            '--! textmacro CLOSE_BLOCK',
+            'endif',
+            '--! endtextmacro',
+            'function Check takes nothing returns nothing',
             '--! runtextmacro OPEN_BLOCK()',
+            'call CheckSomething()',
+            '--! runtextmacro CLOSE_BLOCK()',
+            'endfunction',
         ].join('\n'));
 
+        expect(fatalDiagnostics).toEqual([]);
         expect(output).toContain('if enabled then');
         expect(output).not.toContain('vJass.textmacro');
         expect(output).not.toContain('runtextmacro');
     });
 
     it('preserves unresolved optional textmacros for other map modules', () => {
-        const output = parseTextmacros('--! runtextmacro optional SHARED_MACRO(foo)');
+        const { code: output } = compileSource('--! runtextmacro optional SHARED_MACRO(foo)');
 
         expect(output).toContain('vJass.runtextmacro("SHARED_MACRO", foo)');
     });

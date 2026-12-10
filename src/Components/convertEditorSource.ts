@@ -18,15 +18,6 @@ export const convertEditorSource = (context: ConfigContextType, source = context
     const wasConverted = isConverted.current;
     try {
         const converted = transcompile(source, context);
-        if (converted === source) {
-            prevText.current = previousSource;
-            isConverted.current = wasConverted;
-            setStatus({
-                kind: 'info',
-                message: 'Advanced Zinc was detected but could not be lowered to Lua yet.',
-            });
-            return;
-        }
         setCodeInput(converted);
         setSourceLanguage('lua');
         setNeedsConversion(false);

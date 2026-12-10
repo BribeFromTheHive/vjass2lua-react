@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import luaparse from 'luaparse';
 import { transcompile } from '../src/parsing-modules/transcompile.ts';
 
-const benchmarkPath = fileURLToPath(new URL('../benchmarks/DamageEngine/script.j', import.meta.url));
-const referenceLuaPath = fileURLToPath(new URL('../benchmarks/DamageEngine/script.lua', import.meta.url));
+const benchmarkPath = fileURLToPath(new URL('../benchmarks/fixtures/DamageEngine.j', import.meta.url));
+const referenceLuaPath = fileURLToPath(new URL('../benchmarks/fixtures/DamageEngine.lua', import.meta.url));
 const config = {
     autoConvert: false,
     autoCopy: false,

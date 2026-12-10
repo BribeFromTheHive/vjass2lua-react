@@ -1,4 +1,4 @@
-import damageEngine from '../benchmarks/DamageEngine/script.j?raw';
+import damageEngine from '../benchmarks/fixtures/DamageEngine.j?raw';
 import retroFade from '../benchmarks/Zinc/retrofade-full.txt?raw';
 import table from '../benchmarks/NewTable.j?raw';
 

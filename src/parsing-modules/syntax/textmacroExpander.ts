@@ -39,9 +39,13 @@ const invocationArguments = (source: string) => {
     values.push(source.slice(start).trim());
     return values.map((value) => {
         const [token, next] = scanSource(value);
-        return token?.kind === 'string' && !next && value.startsWith('"') && value.endsWith('"')
-            ? value.slice(1, -1).replace(/\\(["\\])/gu, '$1')
-            : value;
+        if (token?.kind !== 'string' || next || !value.startsWith('"') || !value.endsWith('"')) return value;
+        let unquoted = '';
+        for (let i = 1; i < value.length - 1; i++) {
+            if (value[i] === '\\' && (value[i + 1] === '"' || value[i + 1] === '\\')) i++;
+            unquoted += value[i];
+        }
+        return unquoted;
     });
 };
 
@@ -108,7 +112,7 @@ export const expandTextmacros = (source: string): TextmacroExpansionResult => {
                 if (!optional) diagnostics.push(`Unresolved textmacro ${name}`);
                 const indent = line.slice(0, line.length - line.trimStart().length);
                 const suffix = rawArguments.trim() ? `, ${rawArguments.trim()}` : '';
-                return `${indent}vJass.runtextmacro("${name}"${suffix})`;
+                return `${indent}call vJass.runtextmacro("${name}"${suffix})`;
             }
             changed = true;
             const values = invocationArguments(rawArguments);

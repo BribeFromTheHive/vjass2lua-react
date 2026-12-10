@@ -3,8 +3,17 @@ import luaparse from 'luaparse';
 import { examples } from '../src/examples.ts';
 import { configModel } from '../src/Components/configurables/config.model.ts';
 import { isGeneratedLua, transcompile } from '../src/parsing-modules/transcompile.ts';
+import { compileSource } from '../src/parsing-modules/compiler.ts';
 
 it.each(examples)('converts the full $name example to parseable Lua', ({ source }) => {
+    const structural = compileSource(source);
+    expect(structural.processor).toBe('ast');
+    if (structural.fatalDiagnostics?.length) {
+        const message = structural.fatalDiagnostics.join('\n');
+        const line = Number(message.match(/Lua syntax error at line (\d+)/u)?.[1] ?? 1);
+        const excerpt = structural.code.split(/\r?\n/).slice(Math.max(0, line - 5), line + 2).join('\n');
+        throw new Error(`${message}\n${excerpt}`);
+    }
     const output = transcompile(source, {
         spacing: 4,
         config: { ...configModel, autoCopy: false },
@@ -12,6 +21,7 @@ it.each(examples)('converts the full $name example to parseable Lua', ({ source 
         prevText: { current: '' },
     } as never);
     expect(isGeneratedLua(output)).toBe(true);
+    expect(output).not.toContain('Struct.environment(');
     try {
         luaparse.parse(output, { luaVersion: '5.3' });
     } catch (error) {
