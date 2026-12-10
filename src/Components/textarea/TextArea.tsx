@@ -28,6 +28,7 @@ const options = {
     roundedSelection: false,
     readOnly: false,
     cursorStyle: 'line',
+    automaticLayout: true,
 } as const;
 
 const EditorComponent = () => {
@@ -50,7 +51,7 @@ const EditorComponent = () => {
         <div className="editor-shell" data-testid="jass-editor" data-language={context.sourceLanguage}>
             <MonacoEditor
                 width="100%"
-                height="400px"
+                height="100%"
                 language={context.sourceLanguage}
                 theme="vs-dark"
                 value={context.codeInput}

@@ -5,15 +5,13 @@
   padding: 1rem;
 }
 
-.app-header { margin: 0 0 1rem; }
+.app-brand { margin: 0 0 1rem; }
 .app-header h1 { margin: 0; font-size: clamp(1.5rem, 4vw, 2.25rem); }
 .app-header p { margin: 0.25rem 0 0; opacity: 0.75; }
 
 .editor-area {
   display: block;
   width: 100%;
-  height: 100%;
-  flex-grow: 1;
   position: relative;
 }
 
@@ -30,4 +28,78 @@
 
 @media (max-width: 700px) {
     #root { padding: 0.5rem; }
+}
+
+@media (min-width: 1120px) {
+    #root {
+        padding: 0.5rem 1rem;
+    }
+
+    .app-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding-bottom: 0.5rem;
+    }
+
+    .app-brand,
+    .app-header .button-container {
+        margin: 0;
+    }
+
+    .app-header .button-container {
+        width: auto;
+        flex: 0 0 auto;
+    }
+
+    .app-header .button-row {
+        gap: 1rem;
+    }
+
+    .app-header h1 {
+        font-size: 1.65rem;
+    }
+
+    .app-header p {
+        margin: 0;
+        font-size: 0.875rem;
+    }
+}
+
+@media (min-width: 1440px) {
+    .app-brand {
+        display: flex;
+        align-items: baseline;
+        gap: 0.9rem;
+    }
+}
+
+@media (min-width: 1120px) and (min-height: 720px) {
+    .app {
+        display: grid;
+        height: calc(100dvh - 1rem);
+        grid-template-areas: "header" "editor" "status" "footer";
+        grid-template-rows: auto minmax(0, 7fr) auto minmax(0, 3fr);
+    }
+
+    .app-header { grid-area: header; }
+    .editor-area { grid-area: editor; }
+    .editor-footer { grid-area: status; }
+
+    .editor-area,
+    .editor-shell,
+    .footer {
+        min-height: 0;
+    }
+
+    .editor-shell {
+        height: 100%;
+    }
+
+    .footer .tab-panel {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+    }
 }

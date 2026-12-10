@@ -198,6 +198,26 @@ test('keeps the bottom navigation usable on phone widths', async ({ page }) => {
     expect(focusedTabStyles.border).toMatch(/110, 168, 255/);
 });
 
+test('shares the desktop viewport between the editor and tab panel', async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    const header = await page.locator('.app-header').boundingBox();
+    const title = await page.getByRole('heading', { name: 'vJass2Lua' }).boundingBox();
+    const toolbar = await page.getByRole('toolbar', { name: 'Source actions' }).boundingBox();
+    const editorBox = await page.getByTestId('jass-editor').boundingBox();
+    const panel = page.getByRole('tabpanel');
+    const panelBox = await panel.boundingBox();
+
+    expect(header?.height).toBeLessThan(72);
+    expect(toolbar?.x).toBeGreaterThan((title?.x ?? 0) + (title?.width ?? 0));
+    expect(editorBox?.height).toBeGreaterThan(500);
+    expect(panelBox?.height).toBeGreaterThan(180);
+    expect((panelBox?.y ?? 0) + (panelBox?.height ?? 0)).toBeLessThanOrEqual(1080);
+
+    await page.getByRole('tab', { name: 'FAQs' }).click();
+    await expect(panel).toHaveCSS('overflow-y', 'auto');
+    expect((await panel.boundingBox())?.height).toBeCloseTo(panelBox?.height ?? 0, 0);
+});
+
 test('copy and Zinc wrapper provide feedback', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await replaceEditorText(page, source);

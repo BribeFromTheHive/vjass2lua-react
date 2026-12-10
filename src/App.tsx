@@ -12,10 +12,12 @@ const App = () => {
         <div className="app">
             <ConfigContext.Provider value={configValue}>
                 <header className="app-header">
-                    <h1>vJass2Lua</h1>
-                    <p>Transcompile vJASS and Zinc into Warcraft III Lua.</p>
+                    <div className="app-brand">
+                        <h1>vJass2Lua</h1>
+                        <p>Transcompile vJASS and Zinc into Warcraft III Lua.</p>
+                    </div>
+                    <TopButtonsComponent />
                 </header>
-                <TopButtonsComponent />
                 <div className="editor-area">
                     <TextAreaComponent />
                 </div>
