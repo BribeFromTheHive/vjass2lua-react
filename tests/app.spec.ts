@@ -396,6 +396,8 @@ test('highlights Warcraft API names, Blizzard helpers, types, and globals distin
     call InitBlizzard()
     local real bj_PI = 3.14159
     local boolean TRUE = true
+    local boolean FALSE_VALUE = false
+    local integer bj_NOT_A_REAL_GLOBAL = 1
     return true
 endfunction`);
     const colorOf = async (token: string) => page.locator('.monaco-editor').first().evaluate((editor, target) => {
@@ -413,7 +415,27 @@ endfunction`);
     await expect.poll(() => colorOf('InitBlizzard')).toBe('rgb(209, 105, 105)');
     await expect.poll(() => colorOf('bj_PI')).toBe('rgb(86, 156, 214)');
     await expect.poll(() => colorOf('TRUE')).toBe('rgb(86, 156, 214)');
+    await expect.poll(() => colorOf('bj_NOT_A_REAL_GLOBAL')).toBe('rgb(212, 212, 212)');
+    await expect.poll(() => colorOf('false')).toBe('rgb(86, 156, 214)');
     await expect.poll(() => weightOf('bj_PI')).not.toBe('700');
+});
+
+test('highlights Lua globals, common natives, and Blizzard functions', async ({ page }) => {
+    await replaceEditorText(page, `function HighlightLua takes nothing returns nothing
+    call FlushChildHashtable(InitHashtable(), 0)
+    call rawset(_G, "key", true)
+    call FourCC('hfoo')
+    call InitBlizzard()
+endfunction`);
+    const colorOf = async (token: string) => page.locator('.monaco-editor').nth(1).evaluate((editor, target) => {
+        const element = Array.from(editor.querySelectorAll('.view-line span'))
+            .find((candidate) => !candidate.querySelector('span') && candidate.textContent?.includes(target));
+        return element ? getComputedStyle(element).color : 'missing';
+    }, token);
+    await expect.poll(() => colorOf('FlushChildHashtable')).toBe('rgb(197, 134, 192)');
+    await expect.poll(() => colorOf('InitBlizzard')).toBe('rgb(209, 105, 105)');
+    await expect.poll(() => colorOf('FourCC')).toBe('rgb(86, 156, 214)');
+    await expect.poll(() => colorOf('rawset')).toBe('rgb(86, 156, 214)');
 });
 
 test('centers Settings on mobile and returns focus to the toolbar', async ({ page }, testInfo) => {

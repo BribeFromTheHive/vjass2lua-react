@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { getJassBuiltinFunctionRanges, registerJassLanguage } from '../src/editor/jassLanguage.ts';
+import { getLuaBuiltinRanges } from '../src/editor/luaLanguage.ts';
 
 describe('vJASS syntax highlighting', () => {
     it('marks Warcraft API names while ignoring comments and string literals', () => {
@@ -9,6 +10,15 @@ describe('vJASS syntax highlighting', () => {
             ['common', 'FlushChildHashtable'],
             ['blizzard', 'InitBlizzard'],
             ['blizzard', 'BJDebugMsg'],
+        ]);
+    });
+
+    it('recognizes Lua globals and Warcraft APIs while ignoring comments and strings', () => {
+        const source = 'rawset(_G, "key", FourCC("hfoo"))\nFlushChildHashtable(table, 0)\nInitBlizzard()\n-- rawset("comment")';
+        const ranges = getLuaBuiltinRanges(source);
+        expect(ranges.map(({ kind, start, end }) => [kind, source.slice(start, end)])).toEqual([
+            ['lua', 'rawset'], ['lua', '_G'], ['lua', 'FourCC'],
+            ['common', 'FlushChildHashtable'], ['lua', 'table'], ['blizzard', 'InitBlizzard'],
         ]);
     });
 
@@ -26,8 +36,11 @@ describe('vJASS syntax highlighting', () => {
         registerJassLanguage({ languages, editor } as unknown as typeof import('monaco-editor'));
 
         const state = provider?.getInitialState();
-        const tokens = provider?.tokenize('interface unit DebugS InitBlizzard bj_PI TRUE', state!).tokens;
-        expect(tokens?.map(({ scopes }) => scopes)).toEqual(['keyword', 'keyword', 'support.function', 'entity.name.function', 'keyword', 'keyword']);
+        const tokens = provider?.tokenize('interface unit DebugS InitBlizzard bj_PI TRUE null true false endif exitwhen requires bj_NotARealGlobal', state!).tokens;
+        expect(tokens?.map(({ scopes }) => scopes)).toEqual([
+            'keyword', 'keyword', 'support.function', 'entity.name.function', 'keyword', 'keyword',
+            'keyword', 'keyword', 'keyword', 'keyword', 'keyword', 'keyword', 'identifier',
+        ]);
         expect(theme?.rules).toEqual(expect.arrayContaining([
             { token: 'blizzardFunction', foreground: 'D16969' },
             { token: 'commonNative', foreground: 'C586C0' },

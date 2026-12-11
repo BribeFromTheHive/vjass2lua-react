@@ -3,7 +3,7 @@ import EditorTabs from './EditorTabs.tsx';
 import { ConfigContext, type EditorTab } from '../../ConfigContext.ts';
 import MonacoEditor from '@monaco-editor/react';
 import { getJassBuiltinFunctionRanges, registerJassLanguage } from '../../editor/jassLanguage.ts';
-import { registerLuaLanguage } from '../../editor/luaLanguage.ts';
+import { getLuaBuiltinRanges, registerLuaLanguage } from '../../editor/luaLanguage.ts';
 import { isGeneratedLua } from '../../parsing-modules/transcompile.ts';
 import { compileSource } from '../../parsing-modules/compiler.ts';
 import { detectSourceKind } from '../../parsing-modules/sourceKind.ts';
@@ -56,15 +56,17 @@ function EditorPane({ language, tab, scrollLink }: { language: EditorTab['langua
                         editorRef.current = editor;
                         let apiDecorationIds: string[] = [];
                         const updateApiHighlights = () => {
-                            if (language !== 'jass') return;
                             const model = editor.getModel();
                             if (!model) return;
-                            apiDecorationIds = editor.deltaDecorations(apiDecorationIds, getJassBuiltinFunctionRanges(model.getValue()).map(({ start, end, kind }) => {
+                            const source = model.getValue();
+                            const ranges = language === 'jass' ? getJassBuiltinFunctionRanges(source) : getLuaBuiltinRanges(source);
+                            apiDecorationIds = editor.deltaDecorations(apiDecorationIds, ranges.map(({ start, end, kind }) => {
                                 const startPosition = model.getPositionAt(start);
                                 const endPosition = model.getPositionAt(end);
                                 return {
                                     range: new monaco.Range(startPosition.lineNumber, startPosition.column, endPosition.lineNumber, endPosition.column),
-                                    options: { inlineClassName: kind === 'common' ? 'jass-common-native' : 'jass-blizzard-function' },
+                                    options: { inlineClassName: kind === 'common' ? 'api-common-native'
+                                        : kind === 'blizzard' ? 'api-blizzard-function' : 'lua-builtin-global' },
                                 };
                             }));
                         };
@@ -122,8 +124,8 @@ function EditorPane({ language, tab, scrollLink }: { language: EditorTab['langua
                         };
                         updateDiagnostics(editor.getValue());
                         editor.onDidChangeModelContent((change) => {
-                            if (change.isFlush) return;
                             updateApiHighlights();
+                            if (change.isFlush) return;
                             const source = editor.getValue(); updateDiagnostics(source);
                             const ctx = currentContext.current;
                             if (language === 'jass' && source !== ctx.codeInput) {

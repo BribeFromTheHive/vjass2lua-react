@@ -49,5 +49,6 @@
 .rename-tab-dialog footer { gap: .5rem; }
 .rename-tab-dialog button:disabled { opacity: .5; cursor: not-allowed; }
 
-.editor-pane-jass .jass-common-native { color: #C586C0 !important; }
-.editor-pane-jass .jass-blizzard-function { color: #D16969 !important; }
+.editor-pane .api-common-native { color: #C586C0 !important; }
+.editor-pane .api-blizzard-function { color: #D16969 !important; }
+.editor-pane-lua .lua-builtin-global { color: #569CD6 !important; }

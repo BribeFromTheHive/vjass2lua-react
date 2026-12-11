@@ -1,9 +1,10 @@
-import { blizzardFunctions, commonJassTypes, commonNativeFunctions } from './jassBuiltins.ts';
+import { blizzardFunctions, blizzardGlobals, commonJassGlobals, commonJassTypes, commonNativeFunctions } from './jassBuiltins.ts';
 import { scanSource } from '../parsing-modules/syntax/sourceScanner.ts';
 
 let registered = false;
 const nativeFunctionNames = new Set(commonNativeFunctions.map((name) => name.toLowerCase()));
 const blizzardFunctionNames = new Set(blizzardFunctions.map((name) => name.toLowerCase()));
+const jassGlobalNames = new Set([...commonJassGlobals, ...blizzardGlobals].map((name) => name.toLowerCase()));
 
 export const getJassBuiltinFunctionRanges = (source: string) => scanSource(source)
     .filter((token) => token.kind === 'word' && (nativeFunctionNames.has(token.text.toLowerCase()) || blizzardFunctionNames.has(token.text.toLowerCase())))
@@ -13,12 +14,12 @@ export const getJassBuiltinFunctionRanges = (source: string) => scanSource(sourc
         kind: nativeFunctionNames.has(token.text.toLowerCase()) ? 'common' as const : 'blizzard' as const,
     }));
 const keywordSet = new Set([
-    'and', 'array', 'call', 'constant', 'debug', 'defaults', 'else', 'elseif', 'endfunction', 'endglobals',
+    'and', 'array', 'call', 'constant', 'debug', 'defaults', 'else', 'elseif', 'endif', 'endfunction', 'endglobals',
     'endinterface', 'endloop', 'endlibrary', 'endmethod', 'endmodule', 'endscope', 'endstruct', 'extends',
     'function', 'globals', 'if', 'implement', 'implements', 'initializer', 'interface', 'library', 'local',
     'loop', 'method', 'module', 'native', 'not', 'nothing', 'operator', 'optional', 'or', 'private', 'public',
     'readonly', 'return', 'returns', 'scope', 'set', 'static', 'struct', 'takes', 'textmacro', 'then', 'thistype',
-    'this', 'type', 'until', 'uses', 'while', 'runtextmacro', 'endtextmacro',
+    'this', 'type', 'until', 'uses', 'while', 'runtextmacro', 'endtextmacro', 'exitwhen', 'requires', 'null', 'true', 'false',
 ]);
 
 type JassState = import('monaco-editor').languages.IState & { inBlockComment: boolean };
@@ -60,7 +61,7 @@ const createTokenizer = (): import('monaco-editor').languages.TokensProvider => 
                     const lower = word.toLowerCase();
                     const scope = types.has(lower) ? 'keyword' : natives.has(lower) ? 'support.function'
                         : blizzard.has(lower) ? 'entity.name.function' : keywordSet.has(lower) ? 'keyword'
-                            : /^bj_[\w$]+$/i.test(word) || /^[A-Z][A-Z0-9_]*$/.test(word) ? 'keyword' : 'identifier';
+                            : jassGlobalNames.has(lower) ? 'keyword' : 'identifier';
                     push(index, scope);
                     index += word.length; continue;
                 }
