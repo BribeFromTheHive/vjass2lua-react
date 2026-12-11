@@ -257,6 +257,7 @@
 .export-copy-icon::before { top: 0; left: 0; }
 .export-copy-icon::after { bottom: 0; right: 0; background: #303e54; }
 .export-dialog footer { display: flex; justify-content: flex-end; }
+.export-dialog .export-empty { margin: 0; color: #a7b4c4; font-size: .85rem; }
 .export-download { background: #a9ccff; border: 1px solid transparent; font-weight: 650; color: #101c31; }
 .export-download:hover { background: #c6deff; }
 .export-download-icon { font-size: 1.1rem; line-height: 1; border-bottom: 1px solid currentColor; }

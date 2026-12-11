@@ -327,6 +327,29 @@ test('disables actions for empty tabs and detects non-JASS input', async ({ page
     await expect(page.getByRole('tab', { name: 'Untitled 1.lua' })).toHaveCount(0);
 });
 
+test('disables Share and hides empty export actions when no Lua output files remain', async ({ page }) => {
+    await replaceEditorText(page, source);
+    await convertNow(page);
+    const share = page.getByRole('button', { name: 'Share', exact: true });
+    await expect(share).toBeEnabled();
+    await page.getByRole('button', { name: 'Lua menu' }).click();
+    await page.getByRole('menuitem', { name: 'Close all tabs in group' }).click();
+    await expect(share).toBeDisabled();
+    await page.getByRole('button', { name: 'Lua menu' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Share Lua…' })).toHaveCount(0);
+});
+
+test('closing the only source tab clears it without renaming or replacing the tab', async ({ page }) => {
+    await replaceEditorText(page, source);
+    const sourceTab = page.getByRole('tab', { name: 'Untitled 1.j', exact: true });
+    const tabId = await sourceTab.locator('xpath=..').getAttribute('data-tab-id');
+    await page.getByRole('button', { name: 'Close Untitled 1.j' }).click();
+    await expect(sourceTab).toBeVisible();
+    expect(await sourceTab.locator('xpath=..').getAttribute('data-tab-id')).toBe(tabId);
+    await expect(page.getByRole('tab', { name: 'Untitled 2.j', exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('jass-editor').locator('.view-lines')).not.toContainText('function Foo');
+});
+
 test('converts full RetroFade Zinc without displaying JASS errors on the Lua', async ({ page, context }) => {
     const source = readFileSync(new URL('../benchmarks/Zinc/retrofade-full.txt', import.meta.url), 'utf8');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -630,6 +653,27 @@ test('formats Examples as cards across desktop and phone layouts', async ({ page
         expect(bounds?.width).toBeLessThanOrEqual(viewport.width);
         await expect(page.locator('.example-card').last().getByRole('button', { name: 'Open Custom Projectiles example' })).toBeVisible();
     }
+});
+
+test('opens the first FAQ by default on phones but keeps desktop FAQs visually even', async ({ page }) => {
+    await page.getByRole('tab', { name: 'FAQs' }).click();
+    const firstQuestion = page.locator('.faq-card').first();
+    await expect(firstQuestion).toHaveJSProperty('open', false);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => firstQuestion.evaluate((element) => (element as HTMLDetailsElement).open)).toBe(true);
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect.poll(() => firstQuestion.evaluate((element) => (element as HTMLDetailsElement).open)).toBe(false);
+    await firstQuestion.locator('summary').click();
+    await expect(firstQuestion).toHaveJSProperty('open', true);
+});
+
+test('keeps Optional focused on compatibility support without obsolete workarounds', async ({ page }) => {
+    await page.getByRole('tab', { name: 'Optional' }).click();
+    const panel = page.getByRole('tabpanel');
+    await expect(panel).toContainText('Global Variable Remapper');
+    await expect(panel).not.toContainText('metatable');
 });
 
 test('wraps editable source in Zinc directives', async ({ page }) => {

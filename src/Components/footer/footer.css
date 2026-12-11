@@ -126,7 +126,6 @@
 .info-feature-mark { display: grid; flex: 0 0 3.2rem; width: 3.2rem; height: 3.2rem; place-items: center; border: 1px solid #45627a; border-radius: 9px; color: #8bd9cf; background: #1b3540; font: 750 .9rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .info-feature-card h3 { margin: .2rem 0 .35rem; font-size: 1rem; }
 .info-feature-card p + p { margin-top: .55rem; }
-.info-feature-card .info-muted { color: #8192a5; font-size: .72rem; }
 .faq-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
 .faq-card { align-self: start; min-width: 0; overflow: hidden; border: 1px solid #2f4054; border-radius: 8px; background: #182331; }
 .faq-card[open] { border-color: #3c596c; background: linear-gradient(145deg, #1b2a37, #17222d); }

@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 const questions = [
     {
         question: 'What does vJass2Lua convert?',
@@ -25,24 +27,35 @@ const questions = [
     },
 ];
 
-const FAQs = () => (
-    <div className="faq-panel">
-        <div className="info-heading">
-            <div>
-                <span className="guide-eyebrow">QUICK ANSWERS</span>
-                <h2>Frequently asked questions</h2>
+const FAQs = () => {
+    const [mobileLayout, setMobileLayout] = useState(() => window.matchMedia('(max-width: 700px)').matches);
+
+    useEffect(() => {
+        const query = window.matchMedia('(max-width: 700px)');
+        const update = (event: MediaQueryListEvent) => setMobileLayout(event.matches);
+        query.addEventListener('change', update);
+        return () => query.removeEventListener('change', update);
+    }, []);
+
+    return (
+        <div className="faq-panel">
+            <div className="info-heading">
+                <div>
+                    <span className="guide-eyebrow">QUICK ANSWERS</span>
+                    <h2>Frequently asked questions</h2>
+                </div>
+                <p>About conversion, Warcraft III, and what this browser tool can do.</p>
             </div>
-            <p>About conversion, Warcraft III, and what this browser tool can do.</p>
+            <div className="faq-grid">
+                {questions.map(({ question, answer }, index) => (
+                    <details className="faq-card" key={question} open={mobileLayout && index === 0}>
+                        <summary><span className="faq-marker">{String(index + 1).padStart(2, '0')}</span>{question}</summary>
+                        <p>{answer}</p>
+                    </details>
+                ))}
+            </div>
         </div>
-        <div className="faq-grid">
-            {questions.map(({ question, answer }, index) => (
-                <details className="faq-card" key={question} open={index === 0}>
-                    <summary><span className="faq-marker">{String(index + 1).padStart(2, '0')}</span>{question}</summary>
-                    <p>{answer}</p>
-                </details>
-            ))}
-        </div>
-    </div>
-);
+    );
+};
 
 export default FAQs;

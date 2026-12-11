@@ -29,9 +29,9 @@ const TopButtonsComponent = () => {
 
     const active = context.tabs.find((tab) => tab.id === context.activeTabId);
     const activeKind = useMemo(() => active?.sourceTabId ? 'lua' : detectSourceKind(codeInput), [active?.sourceTabId, codeInput]);
-    const output = context.tabs.filter((tab) => tab.sourceTabId);
+    const output = context.tabs.filter((tab) => tab.language === 'lua' && tab.source.trim());
     const activeLua = context.tabs.find((tab) => tab.id === context.activeLuaTabId && tab.language === 'lua');
-    const canShare = Boolean(activeLua?.source.trim());
+    const canShare = Boolean(activeLua?.source.trim() && output.some((tab) => tab.id === activeLua.id));
     const sourceTabs = context.tabs.filter((tab) => tab.language === 'jass' && tab.source.trim());
     const hasUnconvertedSources = sourceTabs.some((tab) =>
         context.tabs.find((outputTab) => outputTab.sourceTabId === tab.id && outputTab.name === tab.name)?.sourceSnapshot?.replace(/\r\n?/gu, '\n') !== tab.source.replace(/\r\n?/gu, '\n'));

@@ -90,11 +90,22 @@ export const useConfigState = () => {
         setNeedsConversion(false);
     };
     const closeTabs = (ids: string[]) => {
+        const closing = tabs.filter((tab) => ids.includes(tab.id));
         const remaining = tabs.filter((tab) => !ids.includes(tab.id));
+        let retainedSource: EditorTab | undefined;
+        if (!remaining.some((tab) => tab.language === 'jass')) {
+            const lastSource = closing.find((tab) => tab.language === 'jass');
+            if (lastSource) {
+                retainedSource = { ...lastSource, source: '', sourceSnapshot: undefined, conversionErrors: undefined };
+                remaining.push(retainedSource);
+            }
+        }
         if (!remaining.length) remaining.push(createTab());
         const current = remaining.find((tab) => tab.id === activeTabId);
         const index = tabs.findIndex((tab) => tab.id === activeTabId);
-        const next = current ?? remaining[Math.min(Math.max(0, index - 1), remaining.length - 1)];
+        const next = current ?? (ids.includes(activeTabId) && retainedSource
+            ? retainedSource
+            : remaining[Math.min(Math.max(0, index - 1), remaining.length - 1)]);
         setTabsAndSync(remaining, next.id);
         if (!current) {
             setNeedsConversion(next.language === 'jass' && Boolean(next.source.trim()));

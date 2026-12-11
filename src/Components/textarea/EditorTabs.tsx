@@ -108,6 +108,7 @@ export default function EditorTabs({ language }: { language: EditorTab['language
         }
     };
     const tabs = context.tabs.filter((tab) => tab.language === language);
+    const shareableTabs = tabs.filter((tab) => tab.source.trim());
     const menuTab = menu?.tab;
     const renameTarget = rename;
     const renameTab = renameTarget?.tab;
@@ -182,10 +183,10 @@ export default function EditorTabs({ language }: { language: EditorTab['language
                         <button type="button" role="menuitem" onClick={() => { setRename(menu); setMenu(undefined); }}>Rename file…</button>
                     )}
                     {menu.language === 'lua' && <>
-                        {menuTab && <button type="button" role="menuitem" onClick={() => void copy(menuTab)}>
+                        {menuTab?.source.trim() && <button type="button" role="menuitem" onClick={() => void copy(menuTab)}>
                             Copy {filename(menuTab)} to clipboard
                         </button>}
-                        <button type="button" role="menuitem" onClick={() => { setShare(menu); setMenu(undefined); }}>Share Lua…</button>
+                        {shareableTabs.length > 0 && <button type="button" role="menuitem" onClick={() => { setShare(menu); setMenu(undefined); }}>Share Lua…</button>}
                     </>}
                     {menuTab && <button type="button" role="menuitem" onClick={() => {
                         setMenu(undefined);
@@ -204,7 +205,7 @@ export default function EditorTabs({ language }: { language: EditorTab['language
                 setRename(undefined);
                 renameTarget.trigger.focus();
             }} />}
-            {share && <ExportLuaDialog tabs={tabs} onClose={() => {
+            {share && shareableTabs.length > 0 && <ExportLuaDialog tabs={shareableTabs} onClose={() => {
                 setShare(undefined);
                 share.trigger.focus();
             }} />}

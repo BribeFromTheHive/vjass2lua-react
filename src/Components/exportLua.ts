@@ -3,7 +3,7 @@ import type { EditorTab } from '../ConfigContext.ts';
 
 export const getLuaFiles = (tabs: readonly EditorTab[]) => {
     const names = new Set<string>();
-    return tabs.map((tab) => {
+    return tabs.filter((tab) => tab.source.trim()).map((tab) => {
         const base = [...tab.name].map((character) => {
             const code = character.codePointAt(0) ?? 0;
             return /[<>:"/\\|?*]/u.test(character) || code < 32 ? '_' : character;
@@ -18,7 +18,7 @@ export const getLuaFiles = (tabs: readonly EditorTab[]) => {
 };
 
 export const exportLua = (files: ReturnType<typeof getLuaFiles>) => {
-    if (!files.length) return;
+    if (!files.some((file) => file.source.trim())) return;
     const single = files.length === 1;
     const now = new Date();
     const timestamp = [now.getFullYear() % 100, now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes()]

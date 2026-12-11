@@ -16,7 +16,6 @@ const Optional = () => (
                     Use the <a href="https://github.com/BribeFromTheHive/Lua-Core/blob/main/Global%20Variable%20Remapper.lua">Global Variable Remapper</a> when
                     public non-constant vJASS variables need to keep their external prefixed names while remaining accessible internally without that prefix.
                 </p>
-                <p className="info-muted">String concatenation is handled during translation; no string metatable workaround is needed.</p>
             </div>
         </article>
     </div>

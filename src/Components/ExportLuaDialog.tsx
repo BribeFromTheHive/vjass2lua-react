@@ -55,10 +55,12 @@ export default function ExportLuaDialog({ tabs, onClose }: { tabs: EditorTab[]; 
                 ))}
             </ul>
             <footer>
-                <button className="export-download" type="button" onClick={() => exportLua(files)}>
-                    <span className="export-download-icon" aria-hidden="true">{'\u2193'}</span>
-                    {files.length === 1 ? 'Download Lua file' : 'Download all as ZIP'}
-                </button>
+                {files.length > 0
+                    ? <button className="export-download" type="button" onClick={() => exportLua(files)}>
+                        <span className="export-download-icon" aria-hidden="true">{'\u2193'}</span>
+                        {files.length === 1 ? 'Download Lua file' : 'Download all as ZIP'}
+                    </button>
+                    : <p className="export-empty">No Lua files are available to share.</p>}
             </footer>
             <p role="status">{feedback}</p>
         </dialog>
