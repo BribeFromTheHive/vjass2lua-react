@@ -13,7 +13,7 @@ Create a production build with `npm run build`. Run compiler tests with `npm run
 
 ## Editor workflow
 
-The editor keeps source and generated Lua in separate panes. They sit side by side on larger screens and stack on narrow screens. Choose a conversion mode from the toolbar: automatic conversion after typing pauses (the default), conversion only when pasting, conversion with a copy on paste, or manual conversion. Choosing manual mode converts the current source immediately; use **Convert** while in manual mode to convert later edits. A Lua pane is created for each converted source file. Each pane has its own file tabs and file actions; Lua files are read only in the editor and can be copied or downloaded from Share.
+The editor keeps source and generated Lua in separate panes. They sit side by side on larger screens and stack on narrow screens, with linked scrolling. Choose a conversion mode from the toolbar: automatic conversion after typing pauses (the default), manual conversion, or conversion with a copy on paste. Choosing manual mode converts the current source immediately; use the **Convert manually** action while in manual mode to convert later edits. A Lua pane is created for each converted source file. Each pane has its own file tabs and file actions; Lua files are read only in the editor and can be copied or downloaded from Share.
 
 Open dependencies as source tabs before converting. Required libraries stop conversion when missing; optional libraries can be skipped with a status message. Open source tabs are compiled as a shared context so macros, modules, and other compile time declarations can resolve across files.
 

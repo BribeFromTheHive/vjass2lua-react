@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef, type MutableRefObject } from 'react';
 import EditorTabs from './EditorTabs.tsx';
 import { ConfigContext, type EditorTab } from '../../ConfigContext.ts';
 import MonacoEditor from '@monaco-editor/react';
@@ -10,10 +10,16 @@ import { detectSourceKind } from '../../parsing-modules/sourceKind.ts';
 import { convertEditorSource } from '../convertEditorSource.ts';
 import './editorTabs.css';
 
+type ScrollLink = {
+    jass?: import('monaco-editor').editor.IStandaloneCodeEditor;
+    lua?: import('monaco-editor').editor.IStandaloneCodeEditor;
+    syncing: boolean;
+};
+
 const options = { selectOnLineNumbers: true, roundedSelection: false, readOnly: false,
     cursorStyle: 'line', automaticLayout: true } as const;
 
-function EditorPane({ language, tab }: { language: EditorTab['language']; tab?: EditorTab }) {
+function EditorPane({ language, tab, scrollLink }: { language: EditorTab['language']; tab?: EditorTab; scrollLink: MutableRefObject<ScrollLink> }) {
     const context = useContext(ConfigContext);
     const currentContext = useRef(context);
     currentContext.current = context;
@@ -45,6 +51,18 @@ function EditorPane({ language, tab }: { language: EditorTab['language']; tab?: 
                     beforeMount={(monaco) => { registerJassLanguage(monaco); registerLuaLanguage(monaco); }}
                     onMount={(editor, monaco) => {
                         editorRef.current = editor;
+                        if (language === 'jass') scrollLink.current.jass = editor;
+                        else scrollLink.current.lua = editor;
+                        editor.onDidScrollChange((event) => {
+                            const link = scrollLink.current;
+                            if (link.syncing) return;
+                            const peer = language === 'jass' ? link.lua : link.jass;
+                            if (!peer) return;
+                            link.syncing = true;
+                            if (Math.abs(peer.getScrollTop() - event.scrollTop) > 1) peer.setScrollTop(event.scrollTop);
+                            if (Math.abs(peer.getScrollLeft() - event.scrollLeft) > 1) peer.setScrollLeft(event.scrollLeft);
+                            link.syncing = false;
+                        });
                         const updateDiagnostics = (source: string) => {
                             const model = editor.getModel();
                             if (!model) return;
@@ -92,7 +110,7 @@ function EditorPane({ language, tab }: { language: EditorTab['language']; tab?: 
                             ctx.setSourceLanguage('jass'); updateDiagnostics(pasted);
                             if (!pasted.trim()) return;
                             ctx.beginAutoOutputSession(ctx.activeTabId);
-                            if (ctx.conversionMode === 'paste' || ctx.conversionMode === 'paste-copy') {
+                            if (ctx.conversionMode === 'paste-copy') {
                                 window.clearTimeout(conversionTimer.current);
                                 convertEditorSource(ctx, pasted, undefined, {
                                     automatic: true,
@@ -109,6 +127,7 @@ function EditorPane({ language, tab }: { language: EditorTab['language']; tab?: 
 
 export default function TextAreaComponent() {
     const context = useContext(ConfigContext);
+    const scrollLink = useRef<ScrollLink>({ syncing: false });
     const sourceTab = context.tabs.find((tab) => tab.id === context.activeTabId && tab.language === 'jass');
     const luaTabs = context.tabs.filter((tab) => tab.language === 'lua');
     const luaTab = luaTabs.find((tab) => tab.id === context.activeLuaTabId) ?? luaTabs[0];
@@ -116,7 +135,7 @@ export default function TextAreaComponent() {
         if (luaTab && luaTab.id !== context.activeLuaTabId) context.activateLuaTab(luaTab.id);
     }, [luaTab, context]);
     return <div className="editor-workspace">
-        <EditorPane language="jass" tab={sourceTab} />
-        <EditorPane language="lua" tab={luaTab} />
+        <EditorPane language="jass" tab={sourceTab} scrollLink={scrollLink} />
+        <EditorPane language="lua" tab={luaTab} scrollLink={scrollLink} />
     </div>;
 }

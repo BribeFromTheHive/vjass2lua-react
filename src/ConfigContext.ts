@@ -17,7 +17,7 @@ export interface EditorTab {
     conversionErrors?: string[];
 }
 
-export type ConversionMode = 'automatic' | 'manual' | 'paste' | 'paste-copy';
+export type ConversionMode = 'automatic' | 'manual' | 'paste-copy';
 
 const sameSource = (left: string | undefined, right: string) =>
     left?.replace(/\r\n?/gu, '\n') === right.replace(/\r\n?/gu, '\n');

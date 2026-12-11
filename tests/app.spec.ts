@@ -17,9 +17,18 @@ const replaceEditorText = async (page: Page, text: string) => {
 };
 
 const convertNow = async (page: Page) => {
-    const mode = page.getByRole('combobox', { name: 'Conversion mode' });
-    if (await mode.inputValue() === 'manual') await page.getByRole('button', { name: 'Convert now' }).click();
-    else await mode.selectOption('manual');
+    const action = page.locator('.conversion-mode-action');
+    if (await action.getAttribute('data-mode') === 'manual') {
+        await page.getByRole('button', { name: 'Convert now' }).click();
+        return;
+    }
+    await page.getByRole('button', { name: 'Open conversion mode menu' }).click();
+    await page.getByRole('menuitemradio', { name: 'Convert manually' }).click();
+};
+
+const chooseConversionMode = async (page: Page, label: string) => {
+    await page.getByRole('button', { name: 'Open conversion mode menu' }).click();
+    await page.getByRole('menuitemradio', { name: label, exact: true }).click();
 };
 
 test.beforeEach(async ({ page }) => {
@@ -38,7 +47,7 @@ for (const [name, resource, optional] of [
         await expect(page.getByRole('status')).toHaveText(`Converted ${resource} to Lua.${optional}`);
         await expect(page.getByTestId('jass-editor')).toHaveAttribute('data-language', 'jass');
         await expect(page.getByTestId('lua-editor').locator('.monaco-editor')).toBeVisible();
-        const convert = page.getByRole('combobox', { name: 'Conversion mode' });
+        const convert = page.locator('.conversion-mode-action');
         await expect(convert).not.toHaveClass(/btn-recommended/);
         await page.getByRole('tab', { name: resource + '.j', exact: true }).click();
         await expect(page.getByTestId('jass-editor')).toHaveAttribute('data-language', 'jass');
@@ -132,7 +141,7 @@ test('converts Custom Projectiles with Vector and exports each file or the full 
     await exportDialog.getByRole('button', { name: 'Copy Vector.lua to clipboard' }).press('Escape');
     await expect(exportDialog).toBeHidden();
     await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeFocused();
-    const convert = page.getByRole('combobox', { name: 'Conversion mode' });
+    const convert = page.locator('.conversion-mode-action');
     await expect(convert).not.toHaveClass(/btn-recommended/);
     await page.getByRole('tab', { name: 'Projectile.j', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
@@ -143,7 +152,7 @@ test('converts Custom Projectiles with Vector and exports each file or the full 
 
 test('keeps editable JASS and read-only Lua in separate models and exports one file', async ({ page }) => {
     await replaceEditorText(page, source);
-    const convert = page.getByRole('combobox', { name: 'Conversion mode' });
+    const convert = page.locator('.conversion-mode-action');
     await expect(convert).toHaveClass(/btn-recommended/);
     await convertNow(page);
     await expect(page.getByRole('tab', { name: 'Untitled 1.lua' })).toHaveAttribute('aria-selected', 'true');
@@ -176,8 +185,8 @@ test('keeps editable JASS and read-only Lua in separate models and exports one f
 test('automatically debounces edits and reuses the Lua file while the library name changes', async ({ page }) => {
     const outputs = page.getByRole('tablist', { name: 'Lua' });
     const library = (name: string, value: number) => `library ${name}\nfunction ReadValue takes nothing returns integer\n    return ${value}\nendfunction\nendlibrary`;
-    const mode = page.getByRole('combobox', { name: 'Conversion mode' });
-    await expect(mode).toHaveValue('automatic');
+    const mode = page.locator('.conversion-mode-action');
+    await expect(mode).toHaveAttribute('data-mode', 'automatic');
     await replaceEditorText(page, library('Alpha', 1));
     const first = outputs.getByRole('tab', { name: 'Alpha.lua', exact: true });
     await expect(first).toHaveAttribute('aria-selected', 'true');
@@ -192,10 +201,10 @@ test('automatically debounces edits and reuses the Lua file while the library na
 });
 
 test('manual mode converts when selected and exposes Convert now after later edits', async ({ page }) => {
-    const mode = page.getByRole('combobox', { name: 'Conversion mode' });
+    const mode = page.locator('.conversion-mode-action');
     const resource = (value: number) => `library ManualTest\nfunction ReadValue takes nothing returns integer\n    return ${value}\nendfunction\nendlibrary`;
     await replaceEditorText(page, resource(10));
-    await mode.selectOption('manual');
+    await chooseConversionMode(page, 'Convert manually');
     await expect(page.getByRole('tab', { name: 'ManualTest.lua', exact: true })).toBeVisible();
     await replaceEditorText(page, resource(20));
     await expect(page.getByRole('button', { name: 'Convert now' })).toBeEnabled();
@@ -206,7 +215,7 @@ test('manual mode converts when selected and exposes Convert now after later edi
 
 test('paste conversion modes include an option to copy Lua on paste', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await page.getByRole('combobox', { name: 'Conversion mode' }).selectOption('paste-copy');
+    await chooseConversionMode(page, 'Convert & copy on paste');
     const text = 'library PastedLibrary\nfunction Value takes nothing returns integer\n    return 7\nendfunction\nendlibrary';
     await page.evaluate((sourceText) => navigator.clipboard.writeText(sourceText), text);
     await editor(page).focus();
@@ -215,8 +224,60 @@ test('paste conversion modes include an option to copy Lua on paste', async ({ p
     await expect.poll(async () => page.evaluate(() => navigator.clipboard.readText())).toContain('return 7');
 });
 
+test('conversion dropdown has three modes and a separate chevron activator', async ({ page }) => {
+    const action = page.locator('.conversion-mode-action');
+    const toggle = page.getByRole('button', { name: 'Open conversion mode menu' });
+    await expect(action).toHaveAttribute('data-mode', 'automatic');
+    await expect(toggle).toHaveAttribute('aria-haspopup', 'menu');
+    await expect(toggle.locator('svg path')).toHaveAttribute('d', 'm4 6 4 4 4-4');
+    await expect(toggle).toHaveCSS('border-left-width', '1px');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const menu = page.getByRole('menu', { name: 'Conversion modes' });
+    await expect(menu.getByRole('menuitemradio')).toHaveCount(3);
+    await expect(menu.getByRole('menuitemradio', { name: 'Convert automatically' })).toBeVisible();
+    await expect(menu.getByRole('menuitemradio', { name: 'Convert manually' })).toBeVisible();
+    await expect(menu.getByRole('menuitemradio', { name: 'Convert & copy on paste' })).toBeVisible();
+    await expect(menu.getByText('Convert automatically on paste')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('links vertical and horizontal Monaco scrolling between panes', async ({ page }) => {
+    const longComment = '//' + ' long horizontal source content '.repeat(12);
+    const functions = Array.from({ length: 24 }, (_, index) => [
+        `function Scroll${index} takes nothing returns nothing`,
+        `    // body row ${index}`,
+        'endfunction',
+    ].join('\n'));
+    await replaceEditorText(page, [longComment, ...functions].join('\n'));
+    await expect(page.getByRole('tab', { name: 'Untitled 1.lua', exact: true })).toBeVisible();
+    const sourceEditor = page.getByTestId('jass-editor').locator('.monaco-editor');
+    const luaEditor = page.getByTestId('lua-editor').locator('.monaco-editor');
+    const visibleLines = async (editor: typeof sourceEditor) => {
+        const top = await editor.evaluate((element) => element.getBoundingClientRect().top);
+        const bottom = await editor.evaluate((element) => element.getBoundingClientRect().bottom);
+        return editor.locator('.view-line').evaluateAll((lines, bounds) => lines
+            .filter((line) => line.getBoundingClientRect().bottom > bounds.top && line.getBoundingClientRect().top < bounds.bottom)
+            .map((line) => line.textContent?.replace(/\u00a0/gu, ' ').trim() ?? ''), { top, bottom });
+    };
+    await sourceEditor.click({ position: { x: 120, y: 120 } });
+    await page.keyboard.press('PageDown');
+    await expect.poll(async () => visibleLines(sourceEditor)).toContain('// body row 1');
+    await expect.poll(async () => visibleLines(luaEditor)).toContain('-- body row 1');
+    const sourceThumb = sourceEditor.locator('.scrollbar.horizontal .slider').first();
+    const luaThumb = luaEditor.locator('.scrollbar.horizontal .slider').first();
+    const sourceThumbBefore = await sourceThumb.boundingBox();
+    const luaThumbBefore = await luaThumb.boundingBox();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('End');
+    await expect.poll(async () => (await sourceThumb.boundingBox())?.x ?? 0).toBeGreaterThan(sourceThumbBefore?.x ?? 0);
+    await expect.poll(async () => (await luaThumb.boundingBox())?.x ?? 0).toBeGreaterThan(luaThumbBefore?.x ?? 0);
+});
+
 test('preserves differently named Lua outputs and updates a matching filename', async ({ page }) => {
-    const convert = page.getByRole('combobox', { name: 'Conversion mode' });
+    const convert = page.locator('.conversion-mode-action');
     const resource = (name: string, value: number) => `library ${name}
 function ReadValue takes nothing returns integer
     return ${value}
@@ -254,8 +315,8 @@ test('disables actions for empty tabs and detects non-JASS input', async ({ page
         await expect(button).toHaveCSS('cursor', 'not-allowed');
     }
     await page.getByRole('button', { name: 'Add source tab' }).click();
-    const mode = page.getByRole('combobox', { name: 'Conversion mode' });
-    await expect(mode).toBeEnabled();
+    const mode = page.locator('.conversion-mode-action');
+    await expect(mode).toBeDisabled();
     await replaceEditorText(page, 'local value = 42');
     await expect(mode).not.toHaveClass(/btn-recommended/);
     await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeDisabled();
@@ -338,8 +399,8 @@ test('centers Settings on mobile and returns focus to the toolbar', async ({ pag
     await menuToggle.click();
     const configTrigger = page.getByRole('button', { name: 'Open editor options' });
     await expect(configTrigger).toBeVisible();
-    const compactConvert = page.getByRole('combobox', { name: 'Conversion mode' });
-    await expect(compactConvert).toHaveValue('automatic');
+    const compactConvert = page.locator('.conversion-mode-action');
+    await expect(compactConvert).toHaveAttribute('data-mode', 'automatic');
     expect((await compactConvert.boundingBox())?.width).toBeGreaterThanOrEqual(55);
     expect((await compactConvert.boundingBox())?.width).toBeGreaterThanOrEqual(55);
     await expect(page.getByRole('button', { name: 'Add {zinc} wrapper' })).toBeVisible();
@@ -364,7 +425,7 @@ test('centers Settings on mobile and returns focus to the toolbar', async ({ pag
     await expect(page.getByText('Copy on convert')).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Spacing:' }).selectOption('8');
     await expect(page.getByRole('combobox', { name: 'Spacing:' })).toHaveValue('8');
-    await expect(page.getByRole('combobox', { name: 'Conversion mode' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open conversion mode menu' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(settings).toBeHidden();
     await expect(configTrigger).toBeFocused();

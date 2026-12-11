@@ -122,9 +122,11 @@ export default function EditorTabs({ language }: { language: EditorTab['language
                             if (trigger) open(language, trigger, undefined, { x: event.clientX, y: event.clientY });
                         }}>
                         <button type="button" className="editor-tab-group-label"
-                            title={label + ' file actions'} aria-haspopup="menu"
+                            title={label + ' file actions'} aria-haspopup="menu" aria-expanded={menu?.language === language && !menu.tab}
                             onClick={(event) => open(language, event.currentTarget)} aria-label={label + ' menu'}>
-                            <span aria-hidden="true">⋯</span>
+                            <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="currentColor">
+                                <circle cx="8" cy="3" r="1.25" /><circle cx="8" cy="8" r="1.25" /><circle cx="8" cy="13" r="1.25" />
+                            </svg>
                         </button>
                         <div className="editor-tabs" role="tablist" aria-label={label}>
                             {tabs.map((tab) => {
