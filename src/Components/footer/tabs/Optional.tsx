@@ -1,54 +1,25 @@
-const Optional = () => {
-    const stringFixer =
-        "getmetatable('').__add = function(obj, obj2) return obj .. obj2 end";
-
-    return (
-        <>
-            <p>
-                <a href="https://github.com/BribeFromTheHive/Lua-Core/blob/main/Global%20Variable%20Remapper.lua">
-                    Global Variable Remapper
-                </a>
-                is needed to replicate the functionality of public non-constant
-                vJass variables. It allows the service to use non- prefixed
-                variable names internally, while allowing read-and-write access
-                externally to those who use the prefix.
-            </p>
-            <hr />
-            <p>
-                Consider the following alternative to the vJass2Lua Runtime
-                Plugin, particularly if you are only converting a vanilla JASS
-                script:
-            </p>
-            <ul>
-                <li>
-                    Add the following snippet to the top trigger in your map.
-                    This can help address any string concatenation issues that
-                    might have been missed during the conversion process:
-                </li>
-            </ul>
-            <br />
-            <div className="input-group mb-3">
-                <input
-                    type="text"
-                    className="form-control stringmt-input"
-                    value={stringFixer}
-                    readOnly
-                />
-                <div className="input-group-append">
-                    <button
-                        type="button"
-                        onClick={() =>
-                            navigator.clipboard
-                                .writeText(stringFixer)
-                                .catch(console.error)
-                        }
-                        className="btn btn-primary"
-                    >
-                        Copy
-                    </button>
-                </div>
+const Optional = () => (
+    <div className="info-panel">
+        <div className="info-heading">
+            <div>
+                <span className="guide-eyebrow">OPTIONAL COMPATIBILITY</span>
+                <h2>Support for public globals</h2>
             </div>
-        </>
-    );
-};
+            <p>Add compatibility code only when your translated resources rely on it.</p>
+        </div>
+        <article className="info-feature-card">
+            <div className="info-feature-mark" aria-hidden="true">_G</div>
+            <div>
+                <span className="info-card-label">OPTIONAL RUNTIME PLUGIN</span>
+                <h3>Global Variable Remapper</h3>
+                <p>
+                    Use the <a href="https://github.com/BribeFromTheHive/Lua-Core/blob/main/Global%20Variable%20Remapper.lua">Global Variable Remapper</a> when
+                    public non-constant vJASS variables need to keep their external prefixed names while remaining accessible internally without that prefix.
+                </p>
+                <p className="info-muted">String concatenation is handled during translation; no string metatable workaround is needed.</p>
+            </div>
+        </article>
+    </div>
+);
+
 export default Optional;

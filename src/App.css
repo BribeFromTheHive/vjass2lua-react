@@ -5,9 +5,35 @@
   padding: 1rem;
 }
 
-.app-brand { margin: 0 0 1rem; }
-.app-header h1 { margin: 0; font-size: clamp(1.5rem, 4vw, 2.25rem); }
-.app-header p { margin: 0.25rem 0 0; opacity: 0.75; }
+.app-header {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: .85rem;
+  margin-bottom: .85rem;
+  padding: .8rem 1rem;
+  overflow: visible;
+  border: 1px solid #29394c;
+  border-radius: 12px;
+  background: linear-gradient(112deg, #121a27 0%, #171f2c 65%, #102522 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4%), 0 8px 26px rgb(0 0 0 / 16%);
+}
+.app-header::before {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(#73b9ff, #63dbba);
+  content: '';
+}
+.app-brand { min-width: 0; margin: 0; }
+.brand-kicker { display: flex; align-items: center; gap: .45rem; color: #8d9bb0; font: 700 .62rem/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; }
+.brand-kicker-dot { width: .43rem; height: .43rem; border-radius: 50%; background: #64d5b0; box-shadow: 0 0 10px #64d5b077; }
+.app-header h1 { margin: .12rem 0 0; color: #f0f5ff; font: 750 clamp(1.55rem, 4vw, 2.05rem)/1.08 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: -.075em; }
+.app-header h1 span { color: #7dc8ff; background: linear-gradient(90deg, #76b9ff, #70dec0); background-clip: text; -webkit-text-fill-color: transparent; }
+.app-header p { margin: .28rem 0 0; color: #a7b3c5; font-size: .88rem; line-height: 1.4; }
 
 .editor-area {
   display: block;
@@ -53,6 +79,8 @@
 
 @media (max-width: 700px) {
     #root { padding: 0.5rem; }
+    .app-header { gap: .65rem; padding: .7rem .75rem; }
+    .app-header p { font-size: .8rem; }
     .editor-workspace { grid-template-columns: minmax(0, 1fr); }
     .editor-pane { min-height: 340px; }
     .editor-shell { min-height: 300px; }
@@ -65,16 +93,15 @@
 
     .app-header {
         display: flex;
+        flex-direction: row;
         align-items: center;
         justify-content: space-between;
         gap: 1rem;
         padding-bottom: 0.5rem;
     }
 
-    .app-brand,
-    .app-header .button-container {
-        margin: 0;
-    }
+    .app-brand { flex: 1 1 auto; }
+    .app-header .button-container { margin: 0; }
 
     .app-header .button-container {
         width: auto;
@@ -85,22 +112,6 @@
         gap: 1rem;
     }
 
-    .app-header h1 {
-        font-size: 1.65rem;
-    }
-
-    .app-header p {
-        margin: 0;
-        font-size: 0.875rem;
-    }
-}
-
-@media (min-width: 1440px) {
-    .app-brand {
-        display: flex;
-        align-items: baseline;
-        gap: 0.9rem;
-    }
 }
 
 @media (min-width: 1120px) and (min-height: 720px) {

@@ -43,7 +43,7 @@ for (const [name, resource, optional] of [
 ]) {
     test(`converts ${name} directly from Examples and keeps its source`, async ({ page }) => {
         await page.getByRole('tab', { name: 'Examples' }).click();
-        await page.getByRole('button', { name, exact: true }).click();
+        await page.getByRole('button', { name: `Open ${name} example`, exact: true }).click();
         await expect(page.getByRole('status')).toHaveText(`Converted ${resource} to Lua.${optional}`);
         await expect(page.getByTestId('jass-editor')).toHaveAttribute('data-language', 'jass');
         await expect(page.getByTestId('lua-editor').locator('.monaco-editor')).toBeVisible();
@@ -59,11 +59,11 @@ test('opens examples in fresh source tabs and groups their Lua separately', asyn
     const sources = page.getByRole('tablist', { name: 'vJASS' });
     const outputs = page.getByRole('tablist', { name: 'Lua' });
     await page.getByRole('tab', { name: 'Examples' }).click();
-    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Table example', exact: true }).click();
     await expect(sources.getByRole('tab')).toHaveCount(1);
     await expect(sources.getByRole('tab', { name: 'Table.j', exact: true })).toBeVisible();
     await expect(outputs.getByRole('tab', { name: 'Table.lua', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await page.getByRole('button', { name: 'RetroFade', exact: true }).click();
+    await page.getByRole('button', { name: 'Open RetroFade example', exact: true }).click();
     await expect(sources.getByRole('tab')).toHaveCount(2);
     await expect(outputs.getByRole('tab')).toHaveCount(2);
     await expect(outputs.getByRole('tab', { name: 'RetroFade.lua', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -107,7 +107,7 @@ test('renames vJASS files and opens file and group context menus', async ({ page
 
 test('converts Custom Projectiles with Vector and exports each file or the full ZIP', async ({ page, context }, testInfo) => {
     await page.getByRole('tab', { name: 'Examples' }).click();
-    await page.getByRole('button', { name: 'Custom Projectiles', exact: true }).click();
+    await page.getByRole('button', { name: 'Open Custom Projectiles example', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'Projectile.lua', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('tab', { name: 'Vector.lua', exact: true })).toHaveAttribute('aria-selected', 'false');
     await expect(page.getByRole('status')).toHaveText('Converted Projectile and Vector to Lua. Optional libraries not included: ProjectileArt.');
@@ -453,6 +453,8 @@ test('keeps mobile toolbar actions visible, readable, and centers Settings', asy
     const compactConvert = page.locator('.conversion-mode-action');
     await expect(compactConvert).toHaveAttribute('data-mode', 'automatic');
     await expect(compactConvert).toHaveText('Convert automatically');
+    expect(await page.locator('.btn-zinc .action-icon').evaluate((element) =>
+        getComputedStyle(element, '::after').content)).toBe('"{}"');
     for (const width of [390, 320]) {
         await page.setViewportSize({ width, height: 844 });
         const sizing = await compactConvert.evaluate((element) => ({
@@ -462,6 +464,7 @@ test('keeps mobile toolbar actions visible, readable, and centers Settings', asy
         }));
         expect(sizing.scrollWidth).toBeLessThanOrEqual(sizing.clientWidth + 1);
         expect(sizing.right).toBeLessThanOrEqual(width);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
         await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Add {zinc} wrapper' })).toBeVisible();
         await expect(configTrigger).toBeVisible();
@@ -527,13 +530,14 @@ test('keeps the bottom navigation usable on phone widths', async ({ page }) => {
         elements.map((element) => element.getBoundingClientRect().toJSON()),
     );
 
-    expect(boxes).toHaveLength(6);
+    expect(boxes).toHaveLength(5);
     expect(new Set(boxes.map(({ y }) => Math.round(y))).size).toBe(1);
     expect(boxes.every(({ width }) => width > 0)).toBe(true);
-    expect(boxes.at(-1)?.right).toBeLessThanOrEqual(320);
     expect(footerBox?.width).toBeLessThanOrEqual(320);
+    expect(await footer.locator('.tab-buttons').evaluate((element) => element.scrollWidth))
+        .toBeGreaterThan(await footer.locator('.tab-buttons').evaluate((element) => element.clientWidth));
     await expect(tabButtons.last()).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'Introduction' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: 'How to use' })).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('tab', { name: 'FAQs' }).click();
     await expect(page.getByRole('tab', { name: 'FAQs' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('tabpanel')).toContainText('What does vJass2Lua convert?');
@@ -542,7 +546,7 @@ test('keeps the bottom navigation usable on phone widths', async ({ page }) => {
         return { outline: styles.outlineStyle, border: styles.borderBottomColor };
     });
     expect(focusedTabStyles.outline).toBe('none');
-    expect(focusedTabStyles.border).toMatch(/110, 168, 255/);
+    expect(focusedTabStyles.border).toMatch(/105, 214, 187/);
 });
 
 test('shares the desktop viewport between the editor and tab panel', async ({ page }) => {
@@ -555,7 +559,7 @@ test('shares the desktop viewport between the editor and tab panel', async ({ pa
     const panel = page.getByRole('tabpanel');
     const panelBox = await panel.boundingBox();
 
-    expect(header?.height).toBeLessThan(72);
+    expect(header?.height).toBeLessThan(120);
     expect(toolbar?.x).toBeGreaterThan((title?.x ?? 0) + (title?.width ?? 0));
     expect(editorBox?.height).toBeGreaterThan(500);
     expect(editorBox?.x).toBeLessThan(luaBox?.x ?? 0);
@@ -590,14 +594,40 @@ test('stacks the editors on mobile while keeping toolbar actions visible', async
     await expect(page.getByRole('button', { name: 'Open conversion mode menu' })).toBeVisible();
 });
 
-test('provides an in-app How this works guide', async ({ page }) => {
-    const guideTab = page.getByRole('tab', { name: 'How this works' });
+test('provides a default How to use guide', async ({ page }) => {
+    const guideTab = page.getByRole('tab', { name: 'How to use' });
+    await expect(guideTab).toHaveAttribute('aria-selected', 'true');
     await expect(guideTab).toBeVisible();
-    await guideTab.click();
     const guide = page.getByRole('tabpanel');
-    await expect(guide).toContainText('syntax highlighting');
-    await expect(guide).toContainText('Lua Output refreshes after a short pause');
-    await expect(guide).toContainText('Required libraries must be present');
+    await expect(guide).toContainText(/syntax highlighting/i);
+    await expect(guide).toContainText('Lua translation as you work');
+    await expect(guide).toContainText('Required libraries must be open in a source tab');
+    await expect(guide.locator('img')).toHaveCount(3);
+    for (const image of await guide.locator('img').all()) {
+        await image.scrollIntoViewIfNeeded();
+        await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    }
+});
+
+test('formats Examples as cards across desktop and phone layouts', async ({ page }) => {
+    const examplesTab = page.getByRole('tab', { name: 'Examples' });
+    await examplesTab.click();
+    await expect(page.locator('.example-card')).toHaveCount(4);
+    await expect(page.locator('.example-card').filter({ hasText: 'Custom Projectiles' }))
+        .toContainText('requires Vector, demonstrating how dependencies join the same conversion');
+    await expect(page.locator('.example-card').filter({ hasText: 'Table' }))
+        .toContainText('long-standing staple in vJASS maps');
+    await expect(page.locator('.example-card').filter({ hasText: 'Damage Engine' }))
+        .toContainText('best-known systems');
+    await expect(page.getByRole('link', { name: 'HiveWorkshop resource' })).toHaveCount(3);
+    await expect(page.getByRole('link', { name: 'HiveWorkshop resource' }).nth(2))
+        .toHaveAttribute('href', 'https://www.hiveworkshop.com/threads/system-custom-projectiles.162121/');
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(viewport);
+        const bounds = await page.locator('.examples-panel').boundingBox();
+        expect(bounds?.width).toBeLessThanOrEqual(viewport.width);
+        await expect(page.locator('.example-card').last().getByRole('button', { name: 'Open Custom Projectiles example' })).toBeVisible();
+    }
 });
 
 test('wraps editable source in Zinc directives', async ({ page }) => {

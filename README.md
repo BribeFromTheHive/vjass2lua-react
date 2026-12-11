@@ -23,9 +23,7 @@ Choose a conversion mode from the toolbar:
 
 Each source file has its own output tab. Source tabs can include dependencies; required libraries must be present, while missing optional libraries are reported and skipped. Open source tabs share compilation context for dependencies and compile-time declarations. Lua output is read-only in the editor and can be copied or downloaded from Share.
 
-The **How this works** tab at the bottom of the app gives a short in-app overview of this workflow.
-
-Open dependencies as source tabs before converting. Required libraries stop conversion when missing; optional libraries can be skipped with a status message. Open source tabs are compiled as a shared context so macros, modules, and other compile time declarations can resolve across files.
+The first **How to use** tab at the bottom of the app walks through this workflow with screenshots. The **Examples** tab includes links to the original HiveWorkshop resources for Table and Damage Engine.
 
 ## Editor options
 
@@ -49,4 +47,4 @@ Copying is manual through the Lua tab context menu or Share, except for the expl
 
 ## Warcraft III runtime notes
 
-Generated Lua may depend on the vJass2Lua Runtime Plugin and the map's initialization model. Verify initialization order, integer behavior, string concatenation, invisible `this`/`__ENV` behavior, Warcraft API globals, and map specific dependencies. Warcraft III selects Lua at the map level; source transcompilation does not convert an entire map.
+Generated Lua may depend on the vJass2Lua Runtime Plugin and the map's initialization model. Verify initialization order, integer behavior, invisible `this`/`__ENV` behavior, Warcraft API globals, and map-specific dependencies. vJass2Lua handles vJASS string concatenation during compilation. Warcraft III selects Lua at the map level; source transcompilation does not convert an entire map.

@@ -196,7 +196,7 @@
         max-width: none;
         height: 2.45rem;
         padding: .4rem .45rem !important;
-        font-size: clamp(.66rem, 3.35vw, .8rem) !important;
+        font-size: clamp(.62rem, 3.15vw, .8rem) !important;
     }
     .button-row .conversion-mode-toggle { flex: 0 0 2.2rem !important; width: 2.2rem; min-width: 2.2rem; height: 2.45rem; }
     .button-row .share-action,
@@ -216,8 +216,8 @@
     }
 
     .share-action .action-label-compact { display: none; }
-    .button-row .btn-zinc .action-icon { font-size: 1rem; }
-    .button-row .btn-zinc .action-icon::after { content: none; }
+    .button-row .btn-zinc .action-icon { font-size: 0; }
+    .button-row .btn-zinc .action-icon::after { content: attr(data-compact-icon); font-size: .78rem; }
 }
 .dependency-modal-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 1rem; background: #0009; }
 .dependency-modal { position: relative; width: min(460px, 100%); padding: 1.5rem; border: 1px solid #555; border-radius: 8px; color: #eee; background: #252526; box-shadow: 0 16px 48px #0008; }

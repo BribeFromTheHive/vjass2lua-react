@@ -68,6 +68,7 @@ const TopButtonsComponent = () => {
         {
             text: 'Add {zinc} wrapper',
             icon: '+',
+            compactIcon: '{}',
             title: 'Wrap the current source in a Zinc block',
             clickHandler: () => {
                 setCodeInput(`//! zinc\n${codeInput}\n//! endzinc`);
@@ -129,7 +130,7 @@ const TopButtonsComponent = () => {
                         {utilityControls.map((control) => <button key={control.text} type="button"
                             aria-label={control.text} title={control.title} disabled={activeKind === 'lua'}
                             className="btn btn-primary btn-zinc" onClick={control.clickHandler}>
-                            <span className="action-icon" aria-hidden="true">{control.icon}</span>
+                            <span className="action-icon" aria-hidden="true" data-compact-icon={control.compactIcon}>{control.icon}</span>
                             <span className="action-label">{control.text}</span>
                         </button>)}
                         <Config />
