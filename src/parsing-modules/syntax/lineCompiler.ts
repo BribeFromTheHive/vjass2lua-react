@@ -361,13 +361,26 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             const name = nameToken?.text ?? 'value';
             const assignmentToken = tokens.find((token) => token.text === '=');
             const assignment = assignmentToken?.start ?? -1;
+            const zincColumnsMatch = comment.match(/__VJASS2LUA_ZINC_LOCAL_COLUMNS_(.+)__$/u);
+            const zincColumns = zincColumnsMatch
+                ? JSON.parse(decodeURIComponent(zincColumnsMatch[1])) as { name: number; assignment: number | null }
+                : undefined;
             if (type === 'integer') integerNames.add(name);
             if (type === 'string') stringNames.add(name);
-            const leftHandSide = options.preserveAssignmentAlignment
-                ? `local ${' '.repeat(type.length)} ${name}`
+            const declarationPadding = options.preserveAssignmentAlignment
+                ? Math.max(5, (nameToken?.start ?? 'local '.length) - 'local'.length - 1)
+                : 0;
+            const zincGap = zincColumns && options.preserveAssignmentAlignment
+                ? Math.max(3, zincColumns.name - 'local'.length)
+                : undefined;
+            const leftHandSide = zincGap !== undefined
+                ? `local${' '.repeat(zincGap)}${name}`
+                : options.preserveAssignmentAlignment
+                    ? `local ${' '.repeat(declarationPadding)}${name}`
                 : `local ${name}`;
+            const assignmentColumn = zincColumns?.assignment ?? assignment;
             const assignmentGap = options.preserveAssignmentAlignment && assignmentToken
-                ? ' '.repeat(Math.max(1, assignment - leftHandSide.length))
+                ? ' '.repeat(Math.max(1, assignmentColumn - leftHandSide.length))
                 : ' ';
             const annotation = options.includeEmmy ? ` ---@type ${convertJASSTypeToLua(type)}` : '';
             emit(`${leftHandSide}${assignment >= 0 ? `${assignmentGap}= ${expression(codeLine.slice(assignment + 1), type === 'integer', type === 'string', stringNames)}` : ''}${annotation}`);
@@ -376,9 +389,14 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
         if (first === 'set' || first === 'call') {
             const assignment = first === 'set' ? tokens.find((token) => token.kind === 'operator' && token.text === '=') : undefined;
             const target = codeLine.slice(first.length, assignment?.start).trim();
-            emit(assignment
-                ? `${expression(target)} = ${expression(codeLine.slice(assignment.end), integerNames.has(target), stringNames.has(target), stringNames)}`
-                : expression(target, false, false, stringNames));
+            if (assignment) {
+                const emittedTarget = expression(target);
+                const targetStart = codeLine.indexOf(target, first.length);
+                const assignmentGap = options.preserveAssignmentAlignment
+                    ? ' '.repeat(Math.max(1, assignment.start - targetStart - emittedTarget.length))
+                    : ' ';
+                emit(`${emittedTarget}${assignmentGap}= ${expression(codeLine.slice(assignment.end), integerNames.has(target), stringNames.has(target), stringNames)}`);
+            } else emit(expression(target, false, false, stringNames));
             continue;
         }
         if (first === 'return') {

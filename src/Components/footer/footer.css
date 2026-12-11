@@ -23,7 +23,11 @@
 
 .footer .tab-buttons button {
     position: relative;
+    display: flex;
     flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
     min-width: 0;
     margin: 0;
     padding: .62rem .6rem .58rem;
@@ -35,6 +39,8 @@
     background: transparent;
     box-shadow: none;
     font: 650 .76rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+    line-height: 1;
+    text-align: center;
     white-space: nowrap;
     text-overflow: ellipsis;
     transition: color 150ms ease, border-color 150ms ease, background 150ms ease;

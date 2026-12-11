@@ -45,7 +45,10 @@ describe('Zinc example benchmark', () => {
         expect(result.code).toContain('Z-Start');
         expect(result.code).toContain('Allowed values');
         expect(result.code).toContain('---------------------------------------------------------------------------------------');
-        expect(result.code).toContain('|  Z-Start ]]    fog[0] = 3000.00');
+        expect(result.code).toContain('local i  --[[  Your fog settings     Retro\'s fog settings');
+        expect(result.code).toContain('\n    Fog type                     |                       |                   Allowed values');
+        expect(result.code).toContain('|  Z-Start ]]    fog[0] = 3000.00   ;     fog[6] = 1250.0');
+        expect(result.code).toContain('fog[6] = 1250.0    ; --[[    0.00  to  ????');
         expect(result.code).not.toContain('local thistype');
     });
 
@@ -79,6 +82,44 @@ describe('Zinc example benchmark', () => {
             prevText: { current: '' },
         } as never);
         expect(converted).not.toContain('--[[@as integer]]');
+    });
+
+    it('preserves Zinc local declaration columns after adding the Lua local keyword', () => {
+        const source = [
+            '//! zinc',
+            'library LocalColumns {',
+            '    function sample() {',
+            '        integer i = 0;',
+            '        unit targetUnit = null;',
+            '    }',
+            '}',
+            '//! endzinc',
+        ].join('\n');
+        const result = compileSource(source, { preserveAssignmentAlignment: true });
+
+        expect(result.diagnostics).toEqual([]);
+        expect(result.code).toContain('local   i = 0');
+        expect(result.code).toContain('local   targetUnit = nil');
+    });
+
+    it('preserves Zinc assignment columns for ordinary assignments', () => {
+        const source = [
+            '//! zinc',
+            'library AssignmentColumns {',
+            '    function sample() {',
+            '        x          = 1;',
+            '        longerName = 2;',
+            '    }',
+            '}',
+            '//! endzinc',
+        ].join('\n');
+        const result = compileSource(source, { preserveAssignmentAlignment: true });
+        const assignments = result.code.split('\n').filter((line) => /(?:x|longerName)\s+=/u.test(line));
+
+        expect(result.diagnostics).toEqual([]);
+        expect(assignments).toHaveLength(2);
+        expect(assignments).toEqual(['        x          = 1', '        longerName = 2']);
+        expect(new Set(assignments.map((line) => line.indexOf('='))).size).toBe(1);
     });
 
     it('keeps Zinc library variables local unless explicitly exported', () => {

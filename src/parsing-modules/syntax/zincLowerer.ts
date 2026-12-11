@@ -159,18 +159,46 @@ const preserveZincBlockComments = (source: string) => {
         const lineStart = source.lastIndexOf('\n', token.start - 1) + 1;
         const prefix = source.slice(lineStart, token.start);
         const suffix = source.slice(token.end, lineEnd);
+        const nextComment = scanSource(suffix).find((item) => item.kind === 'comment');
+        const suffixCode = nextComment ? suffix.slice(0, nextComment.start) : suffix;
         const commentLines = token.text.slice(2, token.text.endsWith('*/') ? -2 : undefined).split(/\r\n|\n|\r/u);
         const suffixWhitespace = suffix.match(/^\s*/u)?.[0] ?? '';
+        const preservedCommentLines = [...commentLines];
+        if (prefix.trim() && (preservedCommentLines[0].match(/^[ \t]*/u)?.[0].length ?? 0) >= 2) {
+            preservedCommentLines[0] = preservedCommentLines[0].replace(/^[ \t]{2}/u, '');
+        }
+        const prefixWhitespace = prefix.match(/[ \t]*$/u)?.[0] ?? '';
+        const prefixSemicolons = scanSource(prefix).filter((item) => item.kind === 'other' && item.text === ';');
+        const semicolonWhitespace = prefix.match(/[ \t]*;[ \t]*$/u)?.[0] ?? '';
+        const openerMetadata = encodeURIComponent(JSON.stringify({
+            whitespace: prefixWhitespace,
+            preserveSemicolon: prefixSemicolons.length > 1,
+            semicolonWhitespace,
+        }));
+        const sourceFragments = fragments(suffixCode);
+        const suffixStatements = sourceFragments.filter((part) => part.trim() && part.trim() !== ';');
+        const semicolons = scanSource(suffixCode).filter((item) => item.kind === 'other' && item.text === ';');
+        const suffixSeparators = semicolons.slice(0, Math.max(0, suffixStatements.length - 1)).map((semicolon) => {
+            const before = suffixCode.slice(0, semicolon.start).match(/[ \t]*$/u)?.[0] ?? '';
+            const after = suffixCode.slice(semicolon.end).match(/^[ \t]*/u)?.[0] ?? '';
+            return `${before};${after}`;
+        });
         const markers = [
-            `//__VJASS2LUA_ZINC_BLOCK_OPEN_${prefix.trim() ? 'INLINE' : 'STANDALONE'}__`,
-            ...commentLines.map((line) => `//__VJASS2LUA_ZINC_BLOCK_LINE__${encodeURIComponent(line)}`),
+            prefix.trim()
+                ? `//__VJASS2LUA_ZINC_BLOCK_OPEN_INLINE__${openerMetadata}`
+                : '//__VJASS2LUA_ZINC_BLOCK_OPEN_STANDALONE__',
+            ...preservedCommentLines.map((line) => `//__VJASS2LUA_ZINC_BLOCK_LINE__${encodeURIComponent(line)}`),
             '//__VJASS2LUA_ZINC_BLOCK_CLOSE__',
-            ...(suffix.trim() ? [`//__VJASS2LUA_ZINC_BLOCK_SUFFIX__${encodeURIComponent(suffixWhitespace)}`] : []),
+            ...(suffixCode.trim() ? [`//__VJASS2LUA_ZINC_BLOCK_SUFFIX__${encodeURIComponent(JSON.stringify({
+                whitespace: suffixWhitespace,
+                statementCount: suffixStatements.length,
+                separators: suffixSeparators,
+            }))}`] : []),
         ].join('\n');
         replacements.push({
             start: token.start,
             end: token.end,
-            text: (prefix.trim() ? '\n' : '') + markers + (suffix.trim() ? '\n' : ''),
+            text: (prefix.trim() ? '\n' : '') + markers + (suffixCode.trim() ? '\n' : ''),
         });
     }
     return replacements.reduceRight((result, replacement) =>
@@ -181,28 +209,45 @@ const preserveZincBlockComments = (source: string) => {
 export const restoreZincBlockComments = (source: string) => {
     const lines = source.split('\n');
     const output: string[] = [];
+    let appendInlineFirstLine = false;
     for (let index = 0; index < lines.length; index += 1) {
         const line = lines[index];
         const trimmed = line.trimStart();
         const indentation = line.slice(0, line.length - trimmed.length);
-        if (trimmed === '--__VJASS2LUA_ZINC_BLOCK_OPEN_INLINE__') {
+        if (trimmed.startsWith('--__VJASS2LUA_ZINC_BLOCK_OPEN_INLINE__')) {
+            const metadataText = trimmed.slice('--__VJASS2LUA_ZINC_BLOCK_OPEN_INLINE__'.length);
+            const metadata = metadataText
+                ? JSON.parse(decodeURIComponent(metadataText)) as {
+                    whitespace: string;
+                    preserveSemicolon: boolean;
+                    semicolonWhitespace: string;
+                }
+                : { whitespace: ' ', preserveSemicolon: false, semicolonWhitespace: '' };
             const previous = output.pop();
+            const inlineGap = metadata.whitespace || ' ';
+            const codeTerminator = metadata.preserveSemicolon
+                ? metadata.semicolonWhitespace.replace(/;[ \t]*$/u, '') + ';'
+                : '';
             if (previous !== undefined) {
                 const annotation = previous.match(/^(.*?)(\s+---@type\s+.+)$/u);
                 if (annotation) {
                     output.push(indentation + annotation[2].trimStart());
-                    output.push(annotation[1] + ' --[[');
-                } else output.push(previous + ' --[[');
-            }
-            else output.push(indentation + '--[[');
+                    output.push(annotation[1] + codeTerminator + inlineGap + '--[[');
+                } else output.push(previous + codeTerminator + inlineGap + '--[[');
+            } else output.push(indentation + codeTerminator + inlineGap + '--[[');
+            appendInlineFirstLine = true;
             continue;
         }
         if (trimmed === '--__VJASS2LUA_ZINC_BLOCK_OPEN_STANDALONE__') {
             output.push(indentation + '--[[');
+            appendInlineFirstLine = false;
             continue;
         }
         if (trimmed.startsWith('--__VJASS2LUA_ZINC_BLOCK_LINE__')) {
-            output.push(indentation + decodeURIComponent(trimmed.slice('--__VJASS2LUA_ZINC_BLOCK_LINE__'.length)));
+            const content = decodeURIComponent(trimmed.slice('--__VJASS2LUA_ZINC_BLOCK_LINE__'.length));
+            if (appendInlineFirstLine && output.length) output[output.length - 1] += content;
+            else output.push(content);
+            appendInlineFirstLine = false;
             continue;
         }
         if (trimmed === '--__VJASS2LUA_ZINC_BLOCK_CLOSE__') {
@@ -211,9 +256,20 @@ export const restoreZincBlockComments = (source: string) => {
             continue;
         }
         if (trimmed.startsWith('--__VJASS2LUA_ZINC_BLOCK_SUFFIX__')) {
-            const whitespace = decodeURIComponent(trimmed.slice('--__VJASS2LUA_ZINC_BLOCK_SUFFIX__'.length));
-            const suffix = lines[++index]?.trimStart() ?? '';
-            if (output.length && suffix) output[output.length - 1] += whitespace + suffix;
+            const suffixData = JSON.parse(decodeURIComponent(trimmed.slice('--__VJASS2LUA_ZINC_BLOCK_SUFFIX__'.length))) as {
+                whitespace: string;
+                statementCount: number;
+                separators: string[];
+            };
+            const statements = lines.slice(index + 1, index + 1 + suffixData.statementCount)
+                .map((statement) => statement.trim());
+            index += statements.length;
+            if (output.length && statements.length) {
+                const suffix = statements.slice(1).reduce((joined, statement, statementIndex) =>
+                    joined + (suffixData.separators[statementIndex] ?? '; ') + statement,
+                statements[0]);
+                output[output.length - 1] += suffixData.whitespace + suffix;
+            }
             continue;
         }
         output.push(line);
@@ -541,6 +597,15 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
             const statementTokens = scanSource(statement).filter((token) => token.kind !== 'comment');
             const statementWords = statementTokens.filter((token) => token.kind === 'word').map((token) => token.text);
             const inCallable = stack.includes('function') || stack.includes('method') || stack.includes('anonymous');
+            const isTypedLocalDeclaration = inCallable &&
+                statementTokens[0]?.kind === 'word' && statementTokens[1]?.kind === 'word' &&
+                !['return', 'call', 'set', 'if', 'else', 'for', 'while', 'local', 'implement'].includes(statementWords[0]);
+            const zincLocalColumns = isTypedLocalDeclaration && !statement.startsWith('local ')
+                ? {
+                    name: statementTokens[1].start,
+                    assignment: statementTokens.find((token) => token.text === '=')?.start ?? null,
+                }
+                : undefined;
             const declarationType = ['int', 'bool', 'real', 'integer', 'boolean'].includes(statementWords[0] ?? '')
                 ? statementWords[0]
                 : undefined;
@@ -550,19 +615,19 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
                 }
                 continue;
             }
-            if (statementTokens.some((token) => token.kind === 'operator' && token.text === '=') && !['local', 'set', 'return', 'call', 'if', 'while', 'for', 'constant', 'integer', 'boolean', 'real', 'int', 'bool'].includes(statementWords[0] ?? '') && inCallable) {
+            if (statementTokens.some((token) => token.kind === 'operator' && token.text === '=') && !isTypedLocalDeclaration && !['local', 'set', 'return', 'call', 'if', 'while', 'for', 'constant', 'integer', 'boolean', 'real', 'int', 'bool'].includes(statementWords[0] ?? '') && inCallable) {
                 statement = `set ${statement}`;
             }
-            if (inCallable && ['int', 'bool', 'real'].includes(statementWords[0] ?? '')) {
+            if (isTypedLocalDeclaration && !statement.startsWith('local ')) {
                 statement = `local ${convertType(statementWords[0])} ${statement.slice(statementWords[0].length).trim()}`;
-            }
-            if (inCallable && ['integer', 'boolean', 'real'].includes(statementWords[0] ?? '') && !statement.startsWith('local ')) {
-                statement = `local ${statement}`;
             }
             if (inCallable && statementWords[0] !== 'return' && startsWithCall(statementTokens)) {
                 statement = `call ${statement}`;
             }
             if (statement.endsWith(';')) statement = statement.slice(0, -1).trimEnd();
+            if (zincLocalColumns) {
+                statement += ` //__VJASS2LUA_ZINC_LOCAL_COLUMNS_${encodeURIComponent(JSON.stringify(zincLocalColumns))}__`;
+            }
             emit(statement);
         }
     }
