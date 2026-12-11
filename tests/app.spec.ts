@@ -378,6 +378,8 @@ test('shows invalid JASS diagnostics in the Monaco gutter', async ({ page }) => 
 });
 
 test('renders a usable Monaco editing surface', async ({ page }) => {
+    await expect(page.getByText('vJass Source', { exact: true })).toBeVisible();
+    await expect(page.getByText('Lua Output', { exact: true })).toBeVisible();
     const box = await page.getByTestId('jass-editor').boundingBox();
 
     expect(box).not.toBeNull();

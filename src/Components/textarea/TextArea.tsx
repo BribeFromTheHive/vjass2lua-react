@@ -8,12 +8,14 @@ import { isGeneratedLua } from '../../parsing-modules/transcompile.ts';
 import { compileSource } from '../../parsing-modules/compiler.ts';
 import { detectSourceKind } from '../../parsing-modules/sourceKind.ts';
 import { convertEditorSource } from '../convertEditorSource.ts';
+import { alignSourceLines, type SourceAlignment } from '../../editor/sourceAlignment.ts';
 import './editorTabs.css';
 
 type ScrollLink = {
     jass?: import('monaco-editor').editor.IStandaloneCodeEditor;
     lua?: import('monaco-editor').editor.IStandaloneCodeEditor;
     syncing: boolean;
+    alignment?: SourceAlignment;
 };
 
 const options = { selectOnLineNumbers: true, roundedSelection: false, readOnly: false,
@@ -39,7 +41,7 @@ function EditorPane({ language, tab, scrollLink }: { language: EditorTab['langua
         <div className="editor-pane-heading">
             <div className={'source-mode-label source-mode-' + language}>
                 <span className="source-mode-dot" aria-hidden="true" />
-                <span>Source mode: {language === 'lua' ? 'Lua' : 'vJass'}</span>
+                <span>{language === 'lua' ? 'Lua Output' : 'vJass Source'}</span>
             </div>
         </div>
         <EditorTabs language={language} />
@@ -59,7 +61,12 @@ function EditorPane({ language, tab, scrollLink }: { language: EditorTab['langua
                             const peer = language === 'jass' ? link.lua : link.jass;
                             if (!peer) return;
                             link.syncing = true;
-                            if (Math.abs(peer.getScrollTop() - event.scrollTop) > 1) peer.setScrollTop(event.scrollTop);
+                            const line = editor.getVisibleRanges()[0]?.startLineNumber ?? 1;
+                            const mapping = language === 'jass' ? link.alignment?.sourceToOutput : link.alignment?.outputToSource;
+                            const mappedLine = mapping?.[line - 1] ?? line;
+                            const lineOffset = event.scrollTop - editor.getTopForLineNumber(line);
+                            const mappedScrollTop = peer.getTopForLineNumber(mappedLine) + lineOffset;
+                            if (Math.abs(peer.getScrollTop() - mappedScrollTop) > 1) peer.setScrollTop(mappedScrollTop);
                             if (Math.abs(peer.getScrollLeft() - event.scrollLeft) > 1) peer.setScrollLeft(event.scrollLeft);
                             link.syncing = false;
                         });
@@ -131,6 +138,13 @@ export default function TextAreaComponent() {
     const sourceTab = context.tabs.find((tab) => tab.id === context.activeTabId && tab.language === 'jass');
     const luaTabs = context.tabs.filter((tab) => tab.language === 'lua');
     const luaTab = luaTabs.find((tab) => tab.id === context.activeLuaTabId) ?? luaTabs[0];
+    const sourceText = sourceTab?.source;
+    const outputText = luaTab?.source;
+    useEffect(() => {
+        scrollLink.current.alignment = sourceText !== undefined && outputText !== undefined
+            ? alignSourceLines(sourceText, outputText)
+            : undefined;
+    }, [sourceText, outputText]);
     useEffect(() => {
         if (luaTab && luaTab.id !== context.activeLuaTabId) context.activateLuaTab(luaTab.id);
     }, [luaTab, context]);

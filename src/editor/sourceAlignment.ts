@@ -1,0 +1,86 @@
+export interface SourceAlignment {
+    /** Zero-based source line indexes mapped to one-based output line numbers. */
+    sourceToOutput: number[];
+    /** Zero-based output line indexes mapped to one-based source line numbers. */
+    outputToSource: number[];
+}
+
+const normalizedLine = (line: string) => {
+    let value = line.trim().replace(/^(?:\/\/|--)/u, '--').replace(/^--\s*/u, '');
+    if (!value) return '';
+    const functionHeader = value.match(/^(?:private\s+|public\s+|static\s+)*(?:function|method)\s+(\w+)/u)
+        ?? value.match(/^function\s+(?:[\w.]+:)?([\w]+)/u);
+    if (functionHeader) return `function ${functionHeader[1]}`;
+    if (/^(?:endfunction|endif|endloop|end)$/u.test(value)) return 'end';
+    value = value.replace(/^(?:call|set)\s+/u, '').replace(/\s+/gu, ' ');
+    return value;
+};
+
+const fillBetween = (map: number[], sourceStart: number, sourceEnd: number, outputStart: number, outputEnd: number) => {
+    const sourceSpan = sourceEnd - sourceStart;
+    const outputSpan = outputEnd - outputStart;
+    for (let source = sourceStart; source <= sourceEnd; source++) {
+        const ratio = sourceSpan ? (source - sourceStart) / sourceSpan : 0;
+        map[source] = Math.round(outputStart + ratio * outputSpan);
+    }
+};
+
+/** Aligns equivalent source/output lines, then interpolates transformed or removed lines between matches. */
+export const alignSourceLines = (source: string, output: string): SourceAlignment => {
+    const sourceLines = source.split(/\r?\n/u);
+    const outputLines = output.split(/\r?\n/u);
+    const sourceKeys = sourceLines.map(normalizedLine);
+    const outputKeys = outputLines.map(normalizedLine);
+    const sourceToOutput = new Array<number>(sourceLines.length + 1).fill(1);
+    const outputToSource = new Array<number>(outputLines.length + 1).fill(1);
+
+    // Keep work bounded for large maps; the fallback still has stable proportional scrolling.
+    const cellCount = sourceLines.length * outputLines.length;
+    const matches: Array<[number, number]> = [];
+    if (cellCount <= 1_000_000) {
+        const width = outputLines.length + 1;
+        const lcs = new Uint32Array((sourceLines.length + 1) * width);
+        for (let source = sourceLines.length - 1; source >= 0; source--) {
+            for (let target = outputLines.length - 1; target >= 0; target--) {
+                const index = source * width + target;
+                lcs[index] = sourceKeys[source] && sourceKeys[source] === outputKeys[target]
+                    ? lcs[(source + 1) * width + target + 1] + 1
+                    : Math.max(lcs[(source + 1) * width + target], lcs[index + 1]);
+            }
+        }
+        let source = 0;
+        let target = 0;
+        while (source < sourceLines.length && target < outputLines.length) {
+            const index = source * width + target;
+            if (sourceKeys[source] && sourceKeys[source] === outputKeys[target]) {
+                matches.push([source++, target++]);
+            } else if (lcs[(source + 1) * width + target] >= lcs[index + 1]) source++;
+            else target++;
+        }
+    }
+
+    const anchors: Array<[number, number]> = [[0, 0], ...matches,
+        [sourceLines.length - 1, outputLines.length - 1]];
+    for (let index = 0; index < anchors.length - 1; index++) {
+        const [sourceStart, outputStart] = anchors[index];
+        const [sourceEnd, outputEnd] = anchors[index + 1];
+        fillBetween(sourceToOutput, sourceStart, sourceEnd, outputStart, outputEnd);
+    }
+    for (const [sourceLine, outputLine] of matches) {
+        sourceToOutput[sourceLine] = outputLine;
+        outputToSource[outputLine] = sourceLine;
+    }
+    const reverseAnchors = [[0, 0], ...matches.map(([sourceLine, outputLine]) => [outputLine, sourceLine] as [number, number]),
+        [outputLines.length - 1, sourceLines.length - 1] as [number, number]];
+    for (let index = 0; index < reverseAnchors.length - 1; index++) {
+        const [outputStart, sourceStart] = reverseAnchors[index];
+        const [outputEnd, sourceEnd] = reverseAnchors[index + 1];
+        fillBetween(outputToSource, outputStart, outputEnd, sourceStart, sourceEnd);
+    }
+
+    // Monaco line numbers are one based; keep array index zero mapped to the first line.
+    return {
+        sourceToOutput: sourceToOutput.slice(0, sourceLines.length).map((line) => line + 1),
+        outputToSource: outputToSource.slice(0, outputLines.length).map((line) => line + 1),
+    };
+};
