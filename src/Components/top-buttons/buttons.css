@@ -133,6 +133,8 @@
     margin-bottom: 0.5rem;
 }
 
+.editor-footer-source { display: none; }
+
 .editor-footer .status-message {
     flex: 1 1 auto;
     min-width: 0;
@@ -169,6 +171,9 @@
 }
 
 @media (max-width: 700px) {
+    .editor-footer-global.has-error { display: none; }
+    .editor-footer-source.has-error { display: flex; min-height: 0; margin: 0 0 0.5rem; }
+
     .button-row {
         gap: 0.2rem;
     }

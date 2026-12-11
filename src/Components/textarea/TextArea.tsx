@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, type MutableRefObject } from 'react';
 import EditorTabs from './EditorTabs.tsx';
+import EditorFooter from './EditorFooter.tsx';
 import { ConfigContext, type EditorTab } from '../../ConfigContext.ts';
 import MonacoEditor from '@monaco-editor/react';
 import { getJassBuiltinFunctionRanges, registerJassLanguage } from '../../editor/jassLanguage.ts';
@@ -196,7 +197,10 @@ export default function TextAreaComponent() {
         if (luaTab && luaTab.id !== context.activeLuaTabId) context.activateLuaTab(luaTab.id);
     }, [luaTab, context]);
     return <div className="editor-workspace">
-        <EditorPane language="jass" tab={sourceTab} scrollLink={scrollLink} />
+        <div className="source-pane-column">
+            <EditorPane language="jass" tab={sourceTab} scrollLink={scrollLink} />
+            <EditorFooter placement="source" />
+        </div>
         <EditorPane language="lua" tab={luaTab} scrollLink={scrollLink} />
     </div>;
 }

@@ -1,3 +1,6 @@
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+
 const steps = [
     {
         number: '01',
@@ -23,6 +26,38 @@ const steps = [
 ];
 
 const Intro = () => (
+    <HowToGuide />
+);
+
+const HowToGuide = () => {
+    const [expandedImage, setExpandedImage] = useState<(typeof steps)[number] | null>(null);
+    const closeButton = useRef<HTMLButtonElement>(null);
+    const imageTrigger = useRef<HTMLButtonElement | null>(null);
+
+    useEffect(() => {
+        if (!expandedImage) return undefined;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        closeButton.current?.focus();
+        const handleKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                setExpandedImage(null);
+            } else if (event.key === 'Tab') {
+                event.preventDefault();
+                closeButton.current?.focus();
+            }
+        };
+        document.addEventListener('keydown', handleKeyDown);
+        return () => {
+            document.removeEventListener('keydown', handleKeyDown);
+            document.body.style.overflow = previousOverflow;
+            imageTrigger.current?.focus();
+        };
+    }, [expandedImage]);
+
+    return (
+    <>
     <div className="how-to-guide">
         <div className="guide-intro">
             <div className="guide-intro-copy">
@@ -50,7 +85,22 @@ const Intro = () => (
                         </div>
                     </div>
                     <figure>
-                        <img src={step.image} alt={step.alt} loading="lazy" />
+                        <button
+                            type="button"
+                            className="guide-image-button"
+                            aria-label={`Expand image: ${step.title}`}
+                            onClick={(event) => {
+                                imageTrigger.current = event.currentTarget;
+                                setExpandedImage(step);
+                            }}
+                        >
+                            <img src={step.image} alt={step.alt} loading="lazy" />
+                            <span className="guide-image-zoom" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" fill="none">
+                                    <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M8 8 3 3m13 5 5-5M3 21l5-5m13 5-5-5" />
+                                </svg>
+                            </span>
+                        </button>
                     </figure>
                 </article>
             ))}
@@ -61,6 +111,40 @@ const Intro = () => (
             Lua is a candidate translation; validate it in your Warcraft III project.
         </p>
     </div>
-);
+    {expandedImage && createPortal(
+        <div
+            className="guide-image-backdrop"
+            onMouseDown={(event) => {
+                if (event.target === event.currentTarget) setExpandedImage(null);
+            }}
+        >
+            <section
+                className="guide-image-dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="guide-image-title"
+            >
+                <header className="guide-image-dialog-header">
+                    <h2 id="guide-image-title">{expandedImage.title}</h2>
+                    <button
+                        ref={closeButton}
+                        type="button"
+                        className="guide-image-dialog-close"
+                        aria-label="Close image preview"
+                        onClick={() => setExpandedImage(null)}
+                    >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="m6 6 12 12M18 6 6 18" />
+                        </svg>
+                    </button>
+                </header>
+                <img className="guide-image-expanded" src={expandedImage.image} alt={expandedImage.alt} />
+            </section>
+        </div>,
+        document.body,
+    )}
+    </>
+    );
+};
 
 export default Intro;

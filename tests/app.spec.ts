@@ -72,6 +72,70 @@ test('opens examples in fresh source tabs and groups their Lua separately', asyn
     await expect(page.getByTestId('jass-editor').locator('.view-lines')).toContainText('library Table');
 });
 
+test('opens quick tour screenshots in an accessible desktop and mobile preview', async ({ page }) => {
+    const closeButton = page.getByRole('button', { name: 'Close image preview' });
+    const titles = ['Edit vJASS or Zinc', 'Follow the Lua output', 'Copy or export your result'];
+
+    for (const [viewportIndex, viewport] of [{ width: 1280, height: 900 }, { width: 390, height: 844 }].entries()) {
+        await page.setViewportSize(viewport);
+        await page.getByRole('tab', { name: 'How to use' }).click();
+        const visibleTitles = viewportIndex === 0 ? titles : titles.slice(0, 1);
+        for (const title of visibleTitles) {
+            const imageButton = page.getByRole('button', { name: `Expand image: ${title}` });
+            const dialog = page.getByRole('dialog', { name: title });
+            await imageButton.scrollIntoViewIfNeeded();
+            await imageButton.click();
+            await expect(dialog).toBeVisible();
+            const previewImage = dialog.locator('img');
+            expect(await previewImage.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+            const imageBounds = await previewImage.boundingBox();
+            expect(imageBounds).not.toBeNull();
+            expect(imageBounds!.x).toBeGreaterThanOrEqual(0);
+            expect(imageBounds!.y).toBeGreaterThanOrEqual(0);
+            expect(imageBounds!.x + imageBounds!.width).toBeLessThanOrEqual(viewport.width);
+            expect(imageBounds!.y + imageBounds!.height).toBeLessThanOrEqual(viewport.height);
+            await page.keyboard.press('Tab');
+            await expect(closeButton).toBeFocused();
+            await page.keyboard.press('Escape');
+            await expect(dialog).toBeHidden();
+            await expect(imageButton).toBeFocused();
+        }
+    }
+});
+
+test('keeps information tabs aligned and places mobile source errors under the source pane', async ({ page }) => {
+    for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+        await page.setViewportSize(viewport);
+        const tabBar = page.locator('.footer .tab-buttons');
+        const tabPanel = page.locator('.footer .tab-panel');
+        await tabPanel.scrollIntoViewIfNeeded();
+        const tabBarBounds = await tabBar.boundingBox();
+        const tabPanelBounds = await tabPanel.boundingBox();
+        expect(tabBarBounds).not.toBeNull();
+        expect(tabPanelBounds).not.toBeNull();
+        expect(Math.abs(tabBarBounds!.x + tabBarBounds!.width - tabPanelBounds!.x - tabPanelBounds!.width)).toBeLessThanOrEqual(1);
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await replaceEditorText(page, ['globals', 'private integer i', 'endglobals'].join('\n'));
+    await convertNow(page);
+    const sourcePane = page.locator('.editor-pane-jass');
+    const sourceStatus = page.locator('.editor-footer-source');
+    const globalStatus = page.locator('.editor-footer-global');
+    const luaPane = page.locator('.editor-pane-lua');
+    await expect(sourceStatus).toBeVisible();
+    await expect(sourceStatus).toContainText("'private' globals are only valid inside a library or scope");
+    await expect(globalStatus).toBeHidden();
+    const sourceBounds = await sourcePane.boundingBox();
+    const statusBounds = await sourceStatus.boundingBox();
+    const luaBounds = await luaPane.boundingBox();
+    expect(sourceBounds).not.toBeNull();
+    expect(statusBounds).not.toBeNull();
+    expect(luaBounds).not.toBeNull();
+    expect(statusBounds!.y).toBeGreaterThanOrEqual(sourceBounds!.y + sourceBounds!.height);
+    expect(statusBounds!.y + statusBounds!.height).toBeLessThanOrEqual(luaBounds!.y);
+});
+
 test('renames vJASS files and opens file and group context menus', async ({ page, context }) => {
     await replaceEditorText(page, source);
     const original = page.getByRole('tab', { name: 'Untitled 1.j', exact: true });
