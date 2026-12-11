@@ -22,6 +22,8 @@ Open dependencies as source tabs before converting. Required libraries stop conv
 - **Include Emmy annotations** controls generated EmmyLua type comments. Its `@type` function signature option is enabled by default and is available only while annotations are enabled.
 - **Use while loops instead of repeat...until** chooses the alternate loop emission for projects that prefer that Lua control flow style.
 - **Comment-out debug lines**, **Comment-out native declarations**, **Delete comments**, and **Delete extra linebreaks** control output formatting.
+- **Export public APIs** keeps scope-prefixed `_G` aliases for public functions and methods; generated code still uses their local or struct names internally. Public variable aliases use the emitted `SCOPE_PREFIX` value at runtime.
+- **Preserve assignment alignment** carries spaces before `=` through global, local, and struct field declarations. Public aliases remain on separate lines so they are easy to inspect and debug.
 - **Spacing** controls generated indentation.
 
 Copying is manual through the Lua tab context menu or Share, except for the explicit copy-on-paste mode.

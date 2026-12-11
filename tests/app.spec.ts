@@ -419,6 +419,16 @@ test('centers Settings on mobile and returns focus to the toolbar', async ({ pag
     }
     await expect(page.getByRole('combobox', { name: 'Spacing:' })).toBeVisible();
     await expect(page.getByRole('checkbox', { name: 'Include Emmy annotations' })).toBeChecked();
+    await expect(page.getByRole('checkbox', { name: 'Export public APIs' })).toBeChecked();
+    await expect(page.getByRole('checkbox', { name: 'Preserve assignment alignment' })).not.toBeChecked();
+    const publicApiHelp = page.getByRole('button', { name: 'More information about Export public APIs' });
+    await expect(publicApiHelp).toBeVisible();
+    await publicApiHelp.dispatchEvent('click');
+    await expect(page.getByRole('tooltip')).toContainText('scope-prefixed _G names');
+    await publicApiHelp.dispatchEvent('click');
+    const alignmentHelp = page.getByRole('button', { name: 'More information about Preserve assignment alignment' });
+    await alignmentHelp.dispatchEvent('click');
+    await expect(page.getByRole('tooltip')).toContainText('assignment operators');
     const typeAnnotation = page.getByRole('checkbox', { name: 'Use @type one-liner instead of @param/@return' });
     await expect(typeAnnotation).toBeChecked();
     await page.getByRole('checkbox', { name: 'Include Emmy annotations' }).uncheck();

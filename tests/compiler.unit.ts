@@ -109,6 +109,25 @@ endfunction
         ].join('\n'));
     });
 
+    it('preserves whitespace before variable assignment operators when enabled', () => {
+        const source = [
+            'globals',
+            '    integer shortName    = 1',
+            '    integer longerName   = 2',
+            'endglobals',
+            'function values takes nothing returns nothing',
+            '    local integer shortLocal   = 3',
+            '    local integer longerLocal  = 4',
+            'endfunction',
+        ].join('\n');
+
+        const code = compileSource(source, { preserveAssignmentAlignment: true }).code;
+        expect(code).toContain('shortName    = 1');
+        expect(code).toContain('longerName   = 2');
+        expect(code).toContain('local shortLocal   = 3');
+        expect(code).toContain('local longerLocal  = 4');
+    });
+
     it('compiles structured conditionals without matching a whole block', () => {
         const source = [
             'function choose takes integer value returns integer',
@@ -439,7 +458,7 @@ endfunction
         ].join('\n'));
 
         expect(code).toContain('local function RegisterFromHook');
-        expect(code).toContain("_G['Demo_RegisterFromHook'] = RegisterFromHook");
+        expect(code).toContain("_G[SCOPE_PREFIX .. 'RegisterFromHook'] = RegisterFromHook");
     });
 
     it('emits standard EmmyLua parameter and return annotations for vJASS functions', () => {

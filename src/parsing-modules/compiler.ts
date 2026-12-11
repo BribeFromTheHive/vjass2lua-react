@@ -14,6 +14,8 @@ export interface CompilerOptions {
     commentDebug?: boolean;
     deleteNatives?: boolean;
     avoidRepeatUntil?: boolean;
+    exportPublicApis?: boolean;
+    preserveAssignmentAlignment?: boolean;
 }
 
 export interface CompilerResult {

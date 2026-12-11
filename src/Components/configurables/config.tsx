@@ -1,12 +1,14 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './config.css';
-import { configOptionKeys, configOptions } from './config.model.ts';
+import { configOptionKeys, configOptions, type ConfigOptionKey } from './config.model.ts';
 import { ConfigContext } from '../../ConfigContext.ts';
 
 const Config = () => {
     const { spacing, setSpacing, config, setConfig } = useContext(ConfigContext);
     const [isOpen, setIsOpen] = useState(false);
+    const [activeHelp, setActiveHelp] = useState<ConfigOptionKey>();
+    const [pinnedHelp, setPinnedHelp] = useState<ConfigOptionKey>();
     const closeButton = useRef<HTMLButtonElement>(null);
     const trigger = useRef<HTMLButtonElement>(null);
 
@@ -82,23 +84,44 @@ const Config = () => {
                                     ))}
                                 </select>
                             </label>
-                            {configOptionKeys.map((key) => (
-                                <label className={'form-check' + (key === 'useAlias' ? ' form-check-suboption' : '')} key={key}>
-                                    <input
-                                        type="checkbox"
-                                        className="form-check-input"
-                                        checked={config[key]}
-                                        disabled={key === 'useAlias' && !config.includeEmmy}
-                                        onChange={() => setConfig((previous) => ({
-                                            ...previous,
-                                            [key]: !previous[key],
-                                        }))}
-                                    />
-                                    <span className="form-check-label option-label">
-                                        {configOptions[key].label}
-                                    </span>
-                                </label>
-                            ))}
+                            {configOptionKeys.map((key) => {
+                                const option = configOptions[key] as { label: string; description?: string };
+                                return <div className={'form-check' + (key === 'useAlias' ? ' form-check-suboption' : '')} key={key}>
+                                    <label className="form-check-main">
+                                        <input
+                                            type="checkbox"
+                                            className="form-check-input"
+                                            checked={config[key]}
+                                            disabled={key === 'useAlias' && !config.includeEmmy}
+                                            onChange={() => setConfig((previous) => ({
+                                                ...previous,
+                                                [key]: !previous[key],
+                                            }))}
+                                        />
+                                        <span className="form-check-label option-label">
+                                            {option.label}
+                                        </span>
+                                    </label>
+                                    {option.description && <span className="option-help-wrap"
+                                        onMouseEnter={() => setActiveHelp(key)} onMouseLeave={() => {
+                                            if (pinnedHelp !== key) setActiveHelp(undefined);
+                                        }}>
+                                        <button type="button" className="option-help" aria-label={`More information about ${option.label}`}
+                                            aria-expanded={activeHelp === key} aria-describedby={activeHelp === key ? `help-${key}` : undefined}
+                                            onFocus={() => setActiveHelp(key)} onBlur={() => {
+                                                if (pinnedHelp !== key) setActiveHelp(undefined);
+                                            }}
+                                            onClick={() => setPinnedHelp((pinned) => {
+                                                const next = pinned === key ? undefined : key;
+                                                setActiveHelp(next);
+                                                return next;
+                                            })}>i</button>
+                                        {activeHelp === key && <span className="option-tooltip" role="tooltip" id={`help-${key}`}>
+                                            {option.description}
+                                        </span>}
+                                    </span>}
+                                </div>;
+                            })}
                         </div>
                     </section>
                 </div>,

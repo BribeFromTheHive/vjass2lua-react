@@ -76,7 +76,8 @@ it('qualifies nested private and public scopes separately from public exports', 
             endfunction
         endscope
     endscope`);
-    expect(code).not.toContain('local SCOPE_PREFIX');
+    expect(code.match(/local SCOPE_PREFIX = /gu)).toHaveLength(2);
+    expect(code.match(/_G\[SCOPE_PREFIX \.\. 'Read'\] = Read/gu)).toHaveLength(2);
     expect(code).not.toContain('local SCOPE_PRIVATE');
     expect(code.match(/local function Read\(/gu)).toHaveLength(2);
     expect(code).not.toMatch(/function A__/u);
@@ -100,11 +101,37 @@ it('exports Bar_foo as an alias of local foo and keeps private library members l
         endfunction
     endlibrary`);
     expect(code).toContain('local function foo()');
-    expect(code).toContain("_G['Bar_foo'] = foo");
+    expect(code).toContain("_G[SCOPE_PREFIX .. 'foo'] = foo");
+    expect(code.indexOf('local SCOPE_PREFIX')).toBeLessThan(code.indexOf("_G[SCOPE_PREFIX .. 'foo']"));
     runLua('function OnInit(_, callback) callback() end', code, `
         assert(Bar_foo() == 5)
         assert(foo == nil and hidden == nil and value == nil and Bar_hidden == nil)
     `);
+});
+
+it('can omit public API aliases while retaining the internal local function', () => {
+    const result = compileSource(`library Quiet
+        public function visible takes nothing returns nothing
+        endfunction
+    endlibrary`, { exportPublicApis: false });
+
+    expect(result.code).toContain('local function visible()');
+    expect(result.code).not.toContain("_G[SCOPE_PREFIX .. 'visible']");
+    expect(result.code).not.toContain('local SCOPE_PREFIX');
+});
+
+it('exports public methods with scope-based names', () => {
+    const result = compileSource(`library Api
+        public struct Widget
+            public method Read takes nothing returns integer
+                return 1
+            endmethod
+        endstruct
+    endlibrary`);
+
+    expect(result.code).toContain("_G[SCOPE_PREFIX .. 'Widget_Read'] = Widget.Read");
+    expect(result.code).toContain("_G[SCOPE_PREFIX .. 'Widget'] = Widget");
+    expect(result.code).toContain("local SCOPE_PREFIX = 'Api_' ---@type string");
 });
 
 it('resolves bare and explicit struct members without changing the environment', () => {

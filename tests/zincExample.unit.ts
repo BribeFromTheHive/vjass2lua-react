@@ -59,8 +59,8 @@ describe('Zinc example benchmark', () => {
         expect(result.code).toContain('local owner = nil');
         expect(result.code).toContain('local label = "private"');
         expect(result.code).not.toContain("'Visibility_owner'");
-        expect(result.code).toContain("_G['Visibility_Limit'] = Limit");
-        expect(result.code).toContain("GlobalRemap('Visibility_Count'");
+        expect(result.code).toContain("_G[SCOPE_PREFIX .. 'Limit'] = Limit");
+        expect(result.code).toContain("GlobalRemap(SCOPE_PREFIX .. 'Count'");
     });
 
     it('produces Lua without leaving Zinc syntax behind', () => {

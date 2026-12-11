@@ -3,6 +3,8 @@ import { convertJASSTypeToLua } from '../parseHelpers.ts';
 
 export interface LineCompilerOptions {
     publicPrefix?: string;
+    publicPrefixExpression?: string;
+    preserveAssignmentAlignment?: boolean;
     spacing?: number;
     useAlias?: boolean;
     commentDebug?: boolean;
@@ -263,7 +265,8 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             const declarationIndex = typeIndex + Number(constant);
             const declaration = tokens[declarationIndex]?.text;
             const isArray = tokens[declarationIndex + 1]?.text === 'array';
-            const name = tokens[declarationIndex + (isArray ? 2 : 1)]?.text;
+            const nameToken = tokens[declarationIndex + (isArray ? 2 : 1)];
+            const name = nameToken?.text;
             if (name) {
                 const assignment = tokens.find((token) => token.text === '=');
                 if (declaration === 'integer') integerNames.add(name);
@@ -271,9 +274,14 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
                 const value = assignment
                     ? expression(codeLine.slice(assignment.end), declaration === 'integer', declaration === 'string', stringNames)
                     : isArray ? jassArrayInitializer(declaration) : 'nil';
-                emit(`${visibility ? 'local ' : ''}${name} = ${value}`, 0);
+                const assignmentGap = options.preserveAssignmentAlignment && assignment && nameToken
+                    ? codeLine.slice(nameToken.end, assignment.start) || ' '
+                    : ' ';
+                emit(`${visibility ? 'local ' : ''}${name}${assignmentGap}= ${value}`, 0);
                 if (visibility === 'public' && options.publicPrefix) {
-                    const key = `'${options.publicPrefix}${name}'`;
+                    const key = options.publicPrefixExpression
+                        ? `${options.publicPrefixExpression}${name}'`
+                        : `'${options.publicPrefix}${name}'`;
                     if (constant || isArray) emit(`_G[${key}] = ${name}`, 0);
                     else emit(`GlobalRemap(${key}, function() return ${name} end, function(value) ${name} = value end)`, 0);
                 }
@@ -282,11 +290,16 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
         }
         if (first === 'local') {
             const type = tokens[1]?.text ?? 'any';
-            const name = tokens[2]?.text ?? 'value';
-            const assignment = codeLine.indexOf('=');
+            const nameToken = tokens[2];
+            const name = nameToken?.text ?? 'value';
+            const assignmentToken = tokens.find((token) => token.text === '=');
+            const assignment = assignmentToken?.start ?? -1;
             if (type === 'integer') integerNames.add(name);
             if (type === 'string') stringNames.add(name);
-            emit(`local ${name}${assignment >= 0 ? ` = ${expression(codeLine.slice(assignment + 1), type === 'integer', type === 'string', stringNames)}` : ''}`);
+            const assignmentGap = options.preserveAssignmentAlignment && assignmentToken && nameToken
+                ? codeLine.slice(nameToken.end, assignment) || ' '
+                : ' ';
+            emit(`local ${name}${assignment >= 0 ? `${assignmentGap}= ${expression(codeLine.slice(assignment + 1), type === 'integer', type === 'string', stringNames)}` : ''}`);
             continue;
         }
         if (first === 'set' || first === 'call') {

@@ -29,6 +29,8 @@ export const transcompileBatch = (
         commentDebug: config.commentDebug,
         deleteNatives: config.deleteNatives,
         avoidRepeatUntil: config.avoidRepeatUntil,
+        exportPublicApis: config.exportPublicApis,
+        preserveAssignmentAlignment: config.preserveAssignmentAlignment,
     }, peers).map((result) => result.fatalDiagnostics?.length ? result : {
         ...result, code: formatOutput(result.code, config),
     });

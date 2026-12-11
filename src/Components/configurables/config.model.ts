@@ -21,6 +21,16 @@ export const configOptions = {
         label: 'Comment-out native declarations',
         defaultValue: true,
     },
+    exportPublicApis: {
+        label: 'Export public APIs',
+        description: 'Keeps public functions and methods available under their scope-prefixed _G names while preserving their local names for code inside the library.',
+        defaultValue: true,
+    },
+    preserveAssignmentAlignment: {
+        label: 'Preserve assignment alignment',
+        description: 'Keeps the original spacing before assignment operators in globals, locals, and struct fields so aligned values remain aligned in Lua.',
+        defaultValue: false,
+    },
     useAlias: {
         label: 'Use @type one-liner instead of @param/@return',
         defaultValue: true,

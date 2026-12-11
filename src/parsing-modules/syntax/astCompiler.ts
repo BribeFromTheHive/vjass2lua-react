@@ -10,6 +10,8 @@ export interface AstCompilerOptions {
     commentDebug?: boolean;
     deleteNatives?: boolean;
     avoidRepeatUntil?: boolean;
+    exportPublicApis?: boolean;
+    preserveAssignmentAlignment?: boolean;
 }
 
 export interface AstCompilerResult {
@@ -188,6 +190,7 @@ const fieldDeclaration = (line: string) => {
         isStatic: tokenWords.slice(0, index).includes('static'),
         type: `${convertJASSTypeToLua(type)}${isArray ? '[]' : ''}`,
         value: equals ? expression(line.slice(equals.end, tokens.at(-1)?.end)) : isArray ? jassArrayInitializer(type) : 'nil',
+        assignmentGap: equals ? line.slice(tokens.find((token) => token.text === name)?.end ?? equals.start, equals.start) : ' ',
     };
 };
 
@@ -227,7 +230,8 @@ const renderClassRaw = (source: string, context: CompileContext, options: AstCom
             const value = replaceWord(field.value, 'thistype', context.receiver);
             const type = replaceWord(field.type, 'thistype', context.receiver);
             const target = context.privateFields?.has(field.name) ? `local ${field.name}` : `${context.receiver}.${field.name}`;
-            return `${spacing.repeat(context.indent)}${target} = ${value} ---@type ${type}`;
+            const assignmentGap = options.preserveAssignmentAlignment ? field.assignmentGap || ' ' : ' ';
+            return `${spacing.repeat(context.indent)}${target}${assignmentGap}= ${value} ---@type ${type}`;
         }
         return indentCode(compileJassLines(trimmed, options), context.indent, spacing);
     }).join('\n');
@@ -326,7 +330,7 @@ const renderClass = (
     }
     const classDeclaration = `${classScope === 'private' ? 'local ' : ''}${className} = Struct(${base}) ---@class ${className}${base ? ` : ${base}` : ''}`;
     const publicExport = classScope === 'public' && context.publicPrefix
-        ? `${spacing.repeat(context.indent)}_G['${context.publicPrefix}${className}'] = ${className}`
+        ? `${spacing.repeat(context.indent)}_G[SCOPE_PREFIX .. '${className}'] = ${className}`
         : '';
     return [
         indentCode(classDeclaration, context.indent, spacing),
@@ -335,10 +339,11 @@ const renderClass = (
     ].filter(Boolean).join('\n');
 };
 
-const scopeConstants = (body: string, name: string) => {
+const scopeConstants = (body: string, name: string, requirePrefix = false) => {
     const referenced = new Set(scanSource(body).filter((token) => token.kind === 'word').map((token) => token.text));
     return [['SCOPE_PREFIX', '_'], ['SCOPE_PRIVATE', '__']].flatMap(([constant, suffix]) =>
-        referenced.has(constant) ? [`local ${constant} = '${name ? name + suffix : ''}' ---@type string`] : []);
+        referenced.has(constant) || (constant === 'SCOPE_PREFIX' && requirePrefix)
+            ? [`local ${constant} = '${name ? name + suffix : ''}' ---@type string`] : []);
 };
 
 const renderInterface = (node: ContainerNode, context: CompileContext, options: AstCompilerOptions) => {
@@ -383,11 +388,15 @@ const renderFunction = (
             ...methodParams.map(({ name, type }) => `---@param ${name} ${type}`),
             ...(header.returnType === 'nothing' ? [] : [`---@return ${returnType}`]),
         ].join('\n');
-    const publicExportName = !isMethod && header.isPublic && context.publicPrefix
+    const exportPublic = options.exportPublicApis !== false;
+    const publicExportName = exportPublic && !isMethod && header.isPublic && context.publicPrefix
         ? `${context.publicPrefix}${header.name}`
         : undefined;
+    const publicMethodExport = exportPublic && isMethod && header.isPublic && context.publicPrefix && context.className
+        ? `${context.className}_${header.name}`
+        : undefined;
     const privateModuleMethod = isMethod && context.privateMethods?.has(header.name);
-    const functionKeyword = privateModuleMethod || (!isMethod && (header.isPrivate || publicExportName))
+    const functionKeyword = privateModuleMethod || (!isMethod && (header.isPrivate || (header.isPublic && context.publicPrefix)))
         ? 'local function' : 'function';
     const functionName = isMethod && context.className && !privateModuleMethod
         ? `${context.receiver}${isStatic ? '.' : ':'}${header.name}`
@@ -455,7 +464,8 @@ const renderFunction = (
         body,
         'end',
         privateModuleMethod && isStatic && header.name === 'onInit' ? 'private.onInit = onInit' : '',
-        publicExportName ? `_G['${publicExportName}'] = ${header.name}` : '',
+        publicExportName ? `_G[SCOPE_PREFIX .. '${header.name}'] = ${header.name}` : '',
+        publicMethodExport ? `_G[SCOPE_PREFIX .. '${publicMethodExport}'] = ${context.receiver}.${header.name}` : '',
     ].filter(Boolean).join('\n');
     return indentCode(code, context.indent, spacing);
 };
@@ -494,7 +504,11 @@ const renderNode = (
         return renderFunction(node, context, options);
     }
     if (node.kind === 'globals') {
-        const code = compileJassLines(`globals\n${node.body}\nendglobals`, { ...options, publicPrefix: context.publicPrefix });
+        const code = compileJassLines(`globals\n${node.body}\nendglobals`, {
+            ...options,
+            publicPrefix: context.publicPrefix,
+            publicPrefixExpression: context.publicPrefix ? "SCOPE_PREFIX .. '" : undefined,
+        });
         return indentCode(code, context.indent, spacing);
     }
     if (node.kind === 'library' || node.kind === 'scope') {
@@ -512,6 +526,23 @@ const renderNode = (
         if (node.kind === 'library' && options.referencedLibraryFlags?.has(libraryFlag)) {
             headerLines.push(`${spacing}${libraryFlag} = true`);
         }
+        const nestedScopes = node.children.filter(({ kind }) => ['library', 'scope', 'module', 'novjass'].includes(kind));
+        let cursor = node.bodyLocation.start;
+        const ownSource = nestedScopes.map(({ location }) => {
+            const gap = program.source.slice(cursor, location.start);
+            cursor = location.end;
+            return gap;
+        }).concat(program.source.slice(cursor, node.bodyLocation.end)).join('\n');
+        const ownTokens = scanSource(ownSource).filter((token) => token.kind !== 'comment');
+        const requiresPublicPrefix = ownTokens.some((token, index) => {
+            if (token.kind !== 'word' || token.text !== 'public') return false;
+            const following = ownTokens.slice(index + 1, index + 4).find((item) =>
+                ['function', 'method', 'struct', 'module'].includes(item.text));
+            return following?.text === 'struct' || following?.text === 'module' ||
+                (options.exportPublicApis !== false && (following?.text === 'function' || following?.text === 'method')) ||
+                !following;
+        });
+        headerLines.push(...scopeConstants(ownSource, qualifiedName, requiresPublicPrefix).map((line) => spacing + line));
         const body = renderChildren(program, node.children, {
             ...context,
             indent: context.indent + 1,
@@ -520,14 +551,6 @@ const renderNode = (
             qualifiedPrefix,
             publicPrefix: `${qualifiedName}_`,
         }, options, node.bodyLocation.end, node.bodyLocation.start);
-        const nestedScopes = node.children.filter(({ kind }) => ['library', 'scope', 'module', 'novjass'].includes(kind));
-        let cursor = node.bodyLocation.start;
-        const ownSource = nestedScopes.map(({ location }) => {
-            const gap = program.source.slice(cursor, location.start);
-            cursor = location.end;
-            return gap;
-        }).concat(program.source.slice(cursor, node.bodyLocation.end)).join('\n');
-        headerLines.push(...scopeConstants(ownSource, qualifiedName).map((line) => spacing + line));
         const initializer = metadata.initializer
             ? `Require('Init vJass ${node.kind === 'library' ? 'Libraries' : 'Scopes'}'); ${metadata.initializer}()`
             : '';

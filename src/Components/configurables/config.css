@@ -102,7 +102,7 @@
 
 .form-check {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.65rem;
     margin: 0.75rem 0 0;
@@ -136,8 +136,13 @@
 }
 
 .form-check-suboption { margin-left: 1.65rem; }
+.form-check-main { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .65rem; min-width: 0; cursor: pointer; }
 .form-check-input:disabled { opacity: .42; cursor: not-allowed; }
 .form-check:has(.form-check-input:disabled) .option-label { opacity: .5; }
+.option-help-wrap { position: relative; display: inline-flex; align-items: center; }
+.option-help { display: grid; width: 1.2rem; height: 1.2rem; place-items: center; padding: 0; border: 1px solid #71819a; border-radius: 50%; color: #cbd9ee; background: #273246; font: 700 .75rem/1 sans-serif; cursor: help; }
+.option-help:hover, .option-help:focus-visible, .option-help[aria-expanded="true"] { border-color: #9dc2ff; color: #fff; outline: 2px solid #9dc2ff55; }
+.option-tooltip { position: absolute; z-index: 20; right: 0; bottom: calc(100% + .55rem); width: min(280px, calc(100vw - 3.5rem)); padding: .65rem .75rem; border: 1px solid #596a85; border-radius: 7px; color: #edf3fd; background: #111720; box-shadow: 0 8px 24px #0009; font-size: .78rem; font-weight: 400; line-height: 1.45; }
 
 .form-check-input:checked {
     background-color: #4caf50;
