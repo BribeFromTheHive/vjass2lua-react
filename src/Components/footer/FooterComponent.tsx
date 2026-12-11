@@ -4,6 +4,7 @@ import Reqs from './tabs/Reqs';
 import Optional from './tabs/Optional';
 import FAQs from './tabs/FAQs';
 import Examples from './tabs/Examples.tsx';
+import HowItWorks from './tabs/HowItWorks.tsx';
 import './footer.css';
 
 const FooterComponent = () => {
@@ -13,6 +14,7 @@ const FooterComponent = () => {
         opt: { title: 'Optional', component: Optional },
         faq: { title: 'FAQs', component: FAQs },
         examples: { title: 'Examples', component: Examples },
+        how: { title: 'How this works', component: HowItWorks },
     };
 
     type TabId = keyof typeof tabs;

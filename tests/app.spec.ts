@@ -438,7 +438,7 @@ endfunction`);
     await expect.poll(() => colorOf('rawset')).toBe('rgb(86, 156, 214)');
 });
 
-test('centers Settings on mobile and returns focus to the toolbar', async ({ page }, testInfo) => {
+test('keeps mobile toolbar actions visible, readable, and centers Settings', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const buttons = page.locator('.button-row .btn:visible');
     const buttonBoxes = await buttons.evaluateAll((elements) =>
@@ -446,16 +446,26 @@ test('centers Settings on mobile and returns focus to the toolbar', async ({ pag
     );
     expect(new Set(buttonBoxes.map(({ y }) => Math.round(y))).size).toBe(1);
     expect(buttonBoxes.at(-1)?.right).toBeLessThanOrEqual(390);
-    const menuToggle = page.getByRole('button', { name: 'Open actions menu' });
-    await expect(menuToggle).toBeVisible();
-    await menuToggle.click();
     const configTrigger = page.getByRole('button', { name: 'Open editor options' });
     await expect(configTrigger).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add {zinc} wrapper' })).toBeVisible();
     const compactConvert = page.locator('.conversion-mode-action');
     await expect(compactConvert).toHaveAttribute('data-mode', 'automatic');
-    expect((await compactConvert.boundingBox())?.width).toBeGreaterThanOrEqual(55);
-    expect((await compactConvert.boundingBox())?.width).toBeGreaterThanOrEqual(55);
-    await expect(page.getByRole('button', { name: 'Add {zinc} wrapper' })).toBeVisible();
+    await expect(compactConvert).toHaveText('Convert automatically');
+    for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        const sizing = await compactConvert.evaluate((element) => ({
+            clientWidth: element.clientWidth,
+            scrollWidth: element.scrollWidth,
+            right: element.getBoundingClientRect().right,
+        }));
+        expect(sizing.scrollWidth).toBeLessThanOrEqual(sizing.clientWidth + 1);
+        expect(sizing.right).toBeLessThanOrEqual(width);
+        await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Add {zinc} wrapper' })).toBeVisible();
+        await expect(configTrigger).toBeVisible();
+    }
     await configTrigger.click();
     const settings = page.getByRole('dialog', { name: 'Editor options' });
     await expect(settings).toBeVisible();
@@ -517,7 +527,7 @@ test('keeps the bottom navigation usable on phone widths', async ({ page }) => {
         elements.map((element) => element.getBoundingClientRect().toJSON()),
     );
 
-    expect(boxes).toHaveLength(5);
+    expect(boxes).toHaveLength(6);
     expect(new Set(boxes.map(({ y }) => Math.round(y))).size).toBe(1);
     expect(boxes.every(({ width }) => width > 0)).toBe(true);
     expect(boxes.at(-1)?.right).toBeLessThanOrEqual(320);
@@ -569,16 +579,25 @@ test('shares the desktop viewport between the editor and tab panel', async ({ pa
     expect(lines?.y).toBeLessThan(610);
 });
 
-test('stacks the side-by-side editors on mobile and shows the hamburger actions menu', async ({ page }) => {
+test('stacks the editors on mobile while keeping toolbar actions visible', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const sourceBox = await page.getByTestId('jass-editor').boundingBox();
     const luaBox = await page.getByTestId('lua-editor').boundingBox();
     expect(luaBox?.y).toBeGreaterThan(sourceBox?.y ?? 0);
-    const menu = page.getByRole('button', { name: 'Open actions menu' });
-    await expect(menu).toBeVisible();
-    await menu.click();
     await expect(page.getByRole('button', { name: 'Open editor options' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Add {zinc} wrapper' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open conversion mode menu' })).toBeVisible();
+});
+
+test('provides an in-app How this works guide', async ({ page }) => {
+    const guideTab = page.getByRole('tab', { name: 'How this works' });
+    await expect(guideTab).toBeVisible();
+    await guideTab.click();
+    const guide = page.getByRole('tabpanel');
+    await expect(guide).toContainText('syntax highlighting');
+    await expect(guide).toContainText('Lua Output refreshes after a short pause');
+    await expect(guide).toContainText('Required libraries must be present');
 });
 
 test('wraps editable source in Zinc directives', async ({ page }) => {

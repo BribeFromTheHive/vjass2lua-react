@@ -20,7 +20,6 @@ const ShareIcon = () => <svg aria-hidden="true" viewBox="0 0 16 16" width="16" h
 const TopButtonsComponent = () => {
     const context = useContext(ConfigContext);
     const [showExport, setShowExport] = useState(false);
-    const [showMobileMenu, setShowMobileMenu] = useState(false);
     const [showConversionMenu, setShowConversionMenu] = useState(false);
     const shareButton = useRef<HTMLButtonElement>(null);
     const conversionControl = useRef<HTMLDivElement>(null);
@@ -69,8 +68,6 @@ const TopButtonsComponent = () => {
         {
             text: 'Add {zinc} wrapper',
             icon: '+',
-            compactIcon: '{zinc}',
-            compactLabel: '',
             title: 'Wrap the current source in a Zinc block',
             clickHandler: () => {
                 setCodeInput(`//! zinc\n${codeInput}\n//! endzinc`);
@@ -128,17 +125,12 @@ const TopButtonsComponent = () => {
                             <span className="action-label-compact" aria-hidden="true">Share</span>
                         </button>
                     </div>
-                    <button type="button" className="mobile-menu-toggle" aria-label="Open actions menu"
-                        aria-expanded={showMobileMenu} onClick={() => setShowMobileMenu((open) => !open)}>
-                        <span /><span /><span />
-                    </button>
-                    <div className={'button-group button-group-utility' + (showMobileMenu ? ' mobile-menu-open' : '')}>
+                    <div className="button-group button-group-utility">
                         {utilityControls.map((control) => <button key={control.text} type="button"
                             aria-label={control.text} title={control.title} disabled={activeKind === 'lua'}
                             className="btn btn-primary btn-zinc" onClick={control.clickHandler}>
-                            <span className="action-icon" aria-hidden="true" data-compact-icon={control.compactIcon}>{control.icon}</span>
+                            <span className="action-icon" aria-hidden="true">{control.icon}</span>
                             <span className="action-label">{control.text}</span>
-                            <span className="action-label-compact" aria-hidden="true">{control.compactLabel}</span>
                         </button>)}
                         <Config />
                     </div>

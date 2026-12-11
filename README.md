@@ -1,6 +1,6 @@
 # vJass2Lua React
 
-vJass2Lua React is a browser based source transcompiler for vJASS and Zinc. It turns pasted or edited source into candidate Warcraft III Lua. It does not open map archives, convert GUI triggers, or discover a complete map dependency graph. Generated Lua needs to be reviewed and tested in its target map.
+vJass2Lua React is a browser-based source transcompiler for vJASS and Zinc. It highlights source as you type and shows the candidate Lua beside it, making it useful for exploring a translation while you work. It does not open map archives, convert GUI triggers, or discover a complete map dependency graph. Review and test generated Lua in its target map.
 
 ## Run locally
 
@@ -13,7 +13,17 @@ Create a production build with `npm run build`. Run compiler tests with `npm run
 
 ## Editor workflow
 
-The editor keeps source and generated Lua in separate panes. They sit side by side on larger screens and stack on narrow screens, with linked scrolling. Choose a conversion mode from the toolbar: automatic conversion after typing pauses (the default), manual conversion, or conversion with a copy on paste. Choosing manual mode converts the current source immediately; use the **Convert manually** action while in manual mode to convert later edits. A Lua pane is created for each converted source file. Each pane has its own file tabs and file actions; Lua files are read only in the editor and can be copied or downloaded from Share.
+The editor keeps source and generated Lua in separate panes. They sit side by side on larger screens and stack on narrow screens. Scrolling follows corresponding vJASS lines and their generated Lua, accounting for code that was added or removed during conversion.
+
+Choose a conversion mode from the toolbar:
+
+- **Convert automatically** is the default. It converts after you pause typing and keeps the Lua Output current as you experiment.
+- **Convert manually** converts immediately when selected; use the toolbar action to update the output after later edits.
+- **Convert & copy on paste** converts pasted source and copies the result.
+
+Each source file has its own output tab. Source tabs can include dependencies; required libraries must be present, while missing optional libraries are reported and skipped. Open source tabs share compilation context for dependencies and compile-time declarations. Lua output is read-only in the editor and can be copied or downloaded from Share.
+
+The **How this works** tab at the bottom of the app gives a short in-app overview of this workflow.
 
 Open dependencies as source tabs before converting. Required libraries stop conversion when missing; optional libraries can be skipped with a status message. Open source tabs are compiled as a shared context so macros, modules, and other compile time declarations can resolve across files.
 
