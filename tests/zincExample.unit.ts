@@ -56,7 +56,8 @@ describe('Zinc example benchmark', () => {
         ].join('\n'));
 
         expect(result.diagnostics).toEqual([]);
-        expect(result.code).toContain('local owner = nil');
+        expect(result.code).toContain('local owner');
+        expect(result.code).not.toContain('local owner = nil');
         expect(result.code).toContain('local label = "private"');
         expect(result.code).not.toContain("'Visibility_owner'");
         expect(result.code).toContain("_G[SCOPE_PREFIX .. 'Limit'] = Limit");

@@ -16,6 +16,7 @@ export interface CompilerOptions {
     avoidRepeatUntil?: boolean;
     exportPublicApis?: boolean;
     preserveAssignmentAlignment?: boolean;
+    includeEmmy?: boolean;
 }
 
 export interface CompilerResult {

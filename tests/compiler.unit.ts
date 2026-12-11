@@ -122,10 +122,40 @@ endfunction
         ].join('\n');
 
         const code = compileSource(source, { preserveAssignmentAlignment: true }).code;
-        expect(code).toContain('shortName    = 1');
-        expect(code).toContain('longerName   = 2');
-        expect(code).toContain('local shortLocal   = 3');
-        expect(code).toContain('local longerLocal  = 4');
+        const alignedGlobals = code.split('\n').filter((line) => /(?:shortName|longerName)\s+=/u.test(line));
+        const alignedLocals = code.split('\n').filter((line) => /local (?:shortLocal|longerLocal)\s+=/u.test(line));
+        expect(new Set(alignedGlobals.map((line) => line.indexOf('='))).size).toBe(1);
+        expect(new Set(alignedLocals.map((line) => line.indexOf('='))).size).toBe(1);
+    });
+
+    it('places Emmy type hints beside their variable assignments', () => {
+        const code = compileSource(`globals
+    real SETTING__timeout = 0.03
+endglobals
+function initialize takes nothing returns nothing
+    local integer projectileCount = 2
+endfunction`, {
+            includeEmmy: true,
+            preserveAssignmentAlignment: true,
+        }).code;
+
+        expect(code).toContain('SETTING__timeout      = 0.03 ---@type number');
+        expect(code).toContain('local projectileCount         = 2 ---@type integer');
+    });
+
+    it('does not emit redundant nil assignments for uninitialized locals or private globals', () => {
+        const code = compileSource(`library Example
+globals
+    private projectile projRef
+endglobals
+function use takes nothing returns nothing
+    local integer count
+endfunction
+endlibrary`).code;
+        expect(code).toContain('local projRef');
+        expect(code).toContain('local count');
+        expect(code).not.toContain('projRef = nil');
+        expect(code).not.toContain('count = nil');
     });
 
     it('compiles structured conditionals without matching a whole block', () => {
@@ -363,7 +393,7 @@ endfunction
 
         expect(result.processor).toBe('ast');
         expect(result.code).toContain('Counter = Struct() ---@class Counter');
-        expect(result.code).toContain('Counter.value = nil ---@type integer');
+        expect(result.code).toContain('---@field value integer');
         expect(result.code).toContain('---@param self Counter');
         expect(result.code).toContain('function Counter:get()');
         expect(result.code).toContain('return self.value');

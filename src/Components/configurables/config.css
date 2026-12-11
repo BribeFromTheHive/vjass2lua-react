@@ -138,6 +138,8 @@
 .form-check-suboption { margin-left: 1.65rem; }
 .form-check-main { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .65rem; min-width: 0; cursor: pointer; }
 .form-check-input:disabled { opacity: .42; cursor: not-allowed; }
+.form-check-input:disabled:checked { background-color: #222b3b; border-color: #66748c; }
+.form-check-input:disabled:checked::after { display: none; }
 .form-check:has(.form-check-input:disabled) .option-label { opacity: .5; }
 .option-help-wrap { position: relative; display: inline-flex; align-items: center; }
 .option-help { display: grid; width: 1.2rem; height: 1.2rem; place-items: center; padding: 0; border: 1px solid #71819a; border-radius: 50%; color: #cbd9ee; background: #273246; font: 700 .75rem/1 sans-serif; cursor: help; }

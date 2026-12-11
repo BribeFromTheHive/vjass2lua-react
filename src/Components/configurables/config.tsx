@@ -98,10 +98,14 @@ const Config = () => {
                                             className="form-check-input"
                                             checked={config[key]}
                                             disabled={key === 'useAlias' && !config.includeEmmy}
-                                            onChange={() => setConfig((previous) => ({
-                                                ...previous,
-                                                [key]: !previous[key],
-                                            }))}
+                                            onChange={() => setConfig((previous) => {
+                                                const next = !previous[key];
+                                                return {
+                                                    ...previous,
+                                                    [key]: next,
+                                                    ...(key === 'includeEmmy' && !next ? { useAlias: false } : {}),
+                                                };
+                                            })}
                                         />
                                         <span className="form-check-label option-label">
                                             {label}

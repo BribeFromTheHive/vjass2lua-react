@@ -189,8 +189,9 @@ const fieldDeclaration = (line: string) => {
         isPrivate: tokenWords.slice(0, index).includes('private'),
         isStatic: tokenWords.slice(0, index).includes('static'),
         type: `${convertJASSTypeToLua(type)}${isArray ? '[]' : ''}`,
-        value: equals ? expression(line.slice(equals.end, tokens.at(-1)?.end)) : isArray ? jassArrayInitializer(type) : 'nil',
-        assignmentGap: equals ? line.slice(tokens.find((token) => token.text === name)?.end ?? equals.start, equals.start) : ' ',
+        value: equals ? expression(line.slice(equals.end, tokens.at(-1)?.end)) : isArray ? jassArrayInitializer(type) : '',
+        hasInitializer: Boolean(equals) || isArray,
+        assignmentColumn: equals?.start ?? 0,
     };
 };
 
@@ -227,10 +228,12 @@ const renderClassRaw = (source: string, context: CompileContext, options: AstCom
         }
         const field = fieldDeclaration(trimmed);
         if (field && context.receiver) {
+            if (!field.hasInitializer) return `${spacing.repeat(context.indent)}---@field ${field.name} ${field.type}`;
             const value = replaceWord(field.value, 'thistype', context.receiver);
             const type = replaceWord(field.type, 'thistype', context.receiver);
             const target = context.privateFields?.has(field.name) ? `local ${field.name}` : `${context.receiver}.${field.name}`;
-            const assignmentGap = options.preserveAssignmentAlignment ? field.assignmentGap || ' ' : ' ';
+            const assignmentGap = options.preserveAssignmentAlignment
+                ? ' '.repeat(Math.max(1, field.assignmentColumn - target.length)) : ' ';
             return `${spacing.repeat(context.indent)}${target}${assignmentGap}= ${value} ---@type ${type}`;
         }
         return indentCode(compileJassLines(trimmed, options), context.indent, spacing);

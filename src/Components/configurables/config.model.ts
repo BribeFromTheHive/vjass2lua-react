@@ -10,7 +10,7 @@ export const configOptions = {
     includeEmmy: { label: 'Include Emmy annotations', defaultValue: true },
     useAlias: {
         label: 'Use @type one-liner instead of @param/@return',
-        defaultValue: true,
+        defaultValue: false,
     },
     shouldDeleteLineBreaks: {
         label: 'Delete extra linebreaks',
@@ -33,7 +33,7 @@ export const configOptions = {
     preserveAssignmentAlignment: {
         label: 'Preserve assignment alignment',
         description: 'Keeps the original spacing before assignment operators in globals, locals, and struct fields so aligned values remain aligned in Lua.',
-        defaultValue: false,
+        defaultValue: true,
     },
     includeWatermark: {
         label: 'Include conversion watermark',

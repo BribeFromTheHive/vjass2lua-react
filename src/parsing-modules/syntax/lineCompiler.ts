@@ -5,6 +5,7 @@ export interface LineCompilerOptions {
     publicPrefix?: string;
     publicPrefixExpression?: string;
     preserveAssignmentAlignment?: boolean;
+    includeEmmy?: boolean;
     spacing?: number;
     useAlias?: boolean;
     commentDebug?: boolean;
@@ -271,13 +272,21 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
                 const assignment = tokens.find((token) => token.text === '=');
                 if (declaration === 'integer') integerNames.add(name);
                 if (declaration === 'string') stringNames.add(name);
+                const hasInitializer = Boolean(assignment) || isArray;
                 const value = assignment
                     ? expression(codeLine.slice(assignment.end), declaration === 'integer', declaration === 'string', stringNames)
-                    : isArray ? jassArrayInitializer(declaration) : 'nil';
-                const assignmentGap = options.preserveAssignmentAlignment && assignment && nameToken
-                    ? codeLine.slice(nameToken.end, assignment.start) || ' '
+                    : isArray ? jassArrayInitializer(declaration) : '';
+                const leftHandSide = `${visibility ? 'local ' : ''}${name}`;
+                const assignmentGap = options.preserveAssignmentAlignment && assignment
+                    ? ' '.repeat(Math.max(1, assignment.start - leftHandSide.length))
                     : ' ';
-                emit(`${visibility ? 'local ' : ''}${name}${assignmentGap}= ${value}`, 0);
+                const annotation = options.includeEmmy
+                    ? ` ---@type ${convertJASSTypeToLua(declaration)}${isArray ? '[]' : ''}`
+                    : '';
+                if (hasInitializer || visibility) {
+                    emit(`${leftHandSide}${hasInitializer ? `${assignmentGap}= ${value}` : ''}${annotation}`, 0);
+                } else if (annotation) emit(annotation, 0);
+                else emit('', 0);
                 if (visibility === 'public' && options.publicPrefix) {
                     const key = options.publicPrefixExpression
                         ? `${options.publicPrefixExpression}${name}'`
@@ -296,10 +305,12 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             const assignment = assignmentToken?.start ?? -1;
             if (type === 'integer') integerNames.add(name);
             if (type === 'string') stringNames.add(name);
-            const assignmentGap = options.preserveAssignmentAlignment && assignmentToken && nameToken
-                ? codeLine.slice(nameToken.end, assignment) || ' '
+            const leftHandSide = `local ${name}`;
+            const assignmentGap = options.preserveAssignmentAlignment && assignmentToken
+                ? ' '.repeat(Math.max(1, assignment - leftHandSide.length))
                 : ' ';
-            emit(`local ${name}${assignment >= 0 ? `${assignmentGap}= ${expression(codeLine.slice(assignment + 1), type === 'integer', type === 'string', stringNames)}` : ''}`);
+            const annotation = options.includeEmmy ? ` ---@type ${convertJASSTypeToLua(type)}` : '';
+            emit(`${leftHandSide}${assignment >= 0 ? `${assignmentGap}= ${expression(codeLine.slice(assignment + 1), type === 'integer', type === 'string', stringNames)}` : ''}${annotation}`);
             continue;
         }
         if (first === 'set' || first === 'call') {

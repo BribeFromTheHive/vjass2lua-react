@@ -31,6 +31,7 @@ export const transcompileBatch = (
         avoidRepeatUntil: config.avoidRepeatUntil,
         exportPublicApis: config.exportPublicApis,
         preserveAssignmentAlignment: config.preserveAssignmentAlignment,
+        includeEmmy: config.includeEmmy,
     }, peers).map((result) => result.fatalDiagnostics?.length ? result : {
         ...result, code: formatOutput(result.code, config),
     });

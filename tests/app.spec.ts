@@ -263,6 +263,7 @@ test('links vertical and horizontal Monaco scrolling between panes', async ({ pa
             .map((line) => line.textContent?.replace(/\u00a0/gu, ' ').trim() ?? ''), { top, bottom });
     };
     await sourceEditor.click({ position: { x: 120, y: 120 } });
+    await page.keyboard.press('Control+Home');
     await page.keyboard.press('PageDown');
     await expect.poll(async () => visibleLines(sourceEditor)).toContain('// body row 1');
     await expect.poll(async () => visibleLines(luaEditor)).toContain('-- body row 1');
@@ -388,6 +389,33 @@ test('renders a usable Monaco editing surface', async ({ page }) => {
     await expect(page.getByTestId('jass-editor').locator('.view-lines')).toBeVisible();
 });
 
+test('highlights Warcraft API names, Blizzard helpers, types, and globals distinctly', async ({ page }) => {
+    await replaceEditorText(page, `function HighlightProbe takes unit whichUnit returns boolean
+    call DebugS("probe")
+    call FlushChildHashtable(InitHashtable(), 0)
+    call InitBlizzard()
+    local real bj_PI = 3.14159
+    local boolean TRUE = true
+    return true
+endfunction`);
+    const colorOf = async (token: string) => page.locator('.monaco-editor').first().evaluate((editor, target) => {
+        const element = Array.from(editor.querySelectorAll('.view-line span')).find((candidate) => !candidate.querySelector('span') && candidate.textContent?.includes(target));
+        return element ? getComputedStyle(element).color : 'missing';
+    }, token);
+    const weightOf = async (token: string) => page.locator('.monaco-editor').first().evaluate((editor, target) => {
+        const element = Array.from(editor.querySelectorAll('.view-line span')).find((candidate) => !candidate.querySelector('span') && candidate.textContent?.includes(target));
+        return element ? getComputedStyle(element).fontWeight : 'missing';
+    }, token);
+
+    await expect.poll(() => colorOf('unit')).toBe(await colorOf('boolean'));
+    await expect.poll(() => colorOf('DebugS')).toBe('rgb(197, 134, 192)');
+    await expect.poll(() => colorOf('FlushChildHashtable')).toBe('rgb(197, 134, 192)');
+    await expect.poll(() => colorOf('InitBlizzard')).toBe('rgb(209, 105, 105)');
+    await expect.poll(() => colorOf('bj_PI')).toBe('rgb(86, 156, 214)');
+    await expect.poll(() => colorOf('TRUE')).toBe('rgb(86, 156, 214)');
+    await expect.poll(() => weightOf('bj_PI')).not.toBe('700');
+});
+
 test('centers Settings on mobile and returns focus to the toolbar', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const buttons = page.locator('.button-row .btn:visible');
@@ -421,7 +449,7 @@ test('centers Settings on mobile and returns focus to the toolbar', async ({ pag
     await expect(page.getByRole('checkbox', { name: 'Include Emmy annotations' })).toBeChecked();
     await expect(page.getByRole('checkbox', { name: 'Include conversion watermark' })).toBeChecked();
     await expect(page.getByRole('checkbox', { name: 'Export public APIs' })).toBeChecked();
-    await expect(page.getByRole('checkbox', { name: 'Preserve assignment alignment' })).not.toBeChecked();
+    await expect(page.getByRole('checkbox', { name: 'Preserve assignment alignment' })).toBeChecked();
     const emmy = page.getByRole('checkbox', { name: 'Include Emmy annotations' });
     const typeAnnotation = page.getByRole('checkbox', { name: 'Use @type one-liner instead of @param/@return' });
     const [emmyBox, typeBox] = await Promise.all([emmy.boundingBox(), typeAnnotation.boundingBox()]);
@@ -435,9 +463,12 @@ test('centers Settings on mobile and returns focus to the toolbar', async ({ pag
     const alignmentHelp = page.getByRole('button', { name: 'More information about Preserve assignment alignment' });
     await alignmentHelp.dispatchEvent('click');
     await expect(page.getByRole('tooltip')).toContainText('assignment operators');
-    await expect(typeAnnotation).toBeChecked();
+    await expect(typeAnnotation).not.toBeChecked();
+    await typeAnnotation.check();
     await emmy.uncheck();
     await expect(typeAnnotation).toBeDisabled();
+    await expect(typeAnnotation).not.toBeChecked();
+    await expect(typeAnnotation).toHaveCSS('border-color', 'rgb(102, 116, 140)');
     const deleteComments = page.getByRole('checkbox', { name: 'Delete comments' });
     await deleteComments.check();
     await expect(page.getByRole('checkbox', { name: 'Delete debug lines' })).toBeVisible();

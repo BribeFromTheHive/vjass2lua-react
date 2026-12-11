@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, type MutableRefObject } from 'react';
 import EditorTabs from './EditorTabs.tsx';
 import { ConfigContext, type EditorTab } from '../../ConfigContext.ts';
 import MonacoEditor from '@monaco-editor/react';
-import { registerJassLanguage } from '../../editor/jassLanguage.ts';
+import { getJassBuiltinFunctionRanges, registerJassLanguage } from '../../editor/jassLanguage.ts';
 import { registerLuaLanguage } from '../../editor/luaLanguage.ts';
 import { isGeneratedLua } from '../../parsing-modules/transcompile.ts';
 import { compileSource } from '../../parsing-modules/compiler.ts';
@@ -48,11 +48,27 @@ function EditorPane({ language, tab, scrollLink }: { language: EditorTab['langua
         <div className="editor-shell" data-testid={language === 'lua' ? 'lua-editor' : 'jass-editor'} data-language={editorLanguage}>
             <div className="editor-mount">
                 <MonacoEditor width="100%" height="100%" language={editorLanguage}
-                    path={`file:///workspace/${language}/${tab?.id ?? (language === 'lua' ? 'empty' : context.activeTabId)}`} theme="vs-dark" value={content}
+                    path={`file:///workspace/${language}/${tab?.id ?? (language === 'lua' ? 'empty' : context.activeTabId)}`}
+                    theme={language === 'lua' ? 'vs-dark' : 'vjass-dark'} value={content}
                     options={{ ...options, readOnly: language === 'lua', ariaLabel: language === 'lua' ? 'Lua source editor' : 'vJASS source editor' }}
                     beforeMount={(monaco) => { registerJassLanguage(monaco); registerLuaLanguage(monaco); }}
                     onMount={(editor, monaco) => {
                         editorRef.current = editor;
+                        let apiDecorationIds: string[] = [];
+                        const updateApiHighlights = () => {
+                            if (language !== 'jass') return;
+                            const model = editor.getModel();
+                            if (!model) return;
+                            apiDecorationIds = editor.deltaDecorations(apiDecorationIds, getJassBuiltinFunctionRanges(model.getValue()).map(({ start, end, kind }) => {
+                                const startPosition = model.getPositionAt(start);
+                                const endPosition = model.getPositionAt(end);
+                                return {
+                                    range: new monaco.Range(startPosition.lineNumber, startPosition.column, endPosition.lineNumber, endPosition.column),
+                                    options: { inlineClassName: kind === 'common' ? 'jass-common-native' : 'jass-blizzard-function' },
+                                };
+                            }));
+                        };
+                        updateApiHighlights();
                         if (language === 'jass') scrollLink.current.jass = editor;
                         else scrollLink.current.lua = editor;
                         editor.onDidScrollChange((event) => {
@@ -61,14 +77,33 @@ function EditorPane({ language, tab, scrollLink }: { language: EditorTab['langua
                             const peer = language === 'jass' ? link.lua : link.jass;
                             if (!peer) return;
                             link.syncing = true;
-                            const line = editor.getVisibleRanges()[0]?.startLineNumber ?? 1;
-                            const mapping = language === 'jass' ? link.alignment?.sourceToOutput : link.alignment?.outputToSource;
-                            const mappedLine = mapping?.[line - 1] ?? line;
-                            const lineOffset = event.scrollTop - editor.getTopForLineNumber(line);
-                            const mappedScrollTop = peer.getTopForLineNumber(mappedLine) + lineOffset;
-                            if (Math.abs(peer.getScrollTop() - mappedScrollTop) > 1) peer.setScrollTop(mappedScrollTop);
-                            if (Math.abs(peer.getScrollLeft() - event.scrollLeft) > 1) peer.setScrollLeft(event.scrollLeft);
-                            link.syncing = false;
+                            try {
+                                const line = editor.getVisibleRanges()[0]?.startLineNumber ?? 1;
+                                const mapping = language === 'jass' ? link.alignment?.sourceToOutput : link.alignment?.outputToSource;
+                                const mappedLine = mapping?.[line - 1] ?? line;
+                                const lineOffset = event.scrollTop - editor.getTopForLineNumber(line);
+                                const maxVertical = Math.max(0, peer.getScrollHeight() - peer.getLayoutInfo().height);
+                                const mappedScrollTop = Math.min(maxVertical, Math.max(0, peer.getTopForLineNumber(mappedLine) + lineOffset));
+                                if (Math.abs(peer.getScrollTop() - mappedScrollTop) > 1) peer.setScrollTop(mappedScrollTop);
+
+                                const currentMaxHorizontal = Math.max(0, editor.getScrollWidth() - editor.getLayoutInfo().width);
+                                const peerMaxHorizontal = Math.max(0, peer.getScrollWidth() - peer.getLayoutInfo().width);
+                                const syncHorizontal = () => {
+                                    link.syncing = true;
+                                    try {
+                                        peer.layout();
+                                        const maxHorizontal = Math.max(0, peer.getScrollWidth() - peer.getLayoutInfo().width);
+                                        const mappedScrollLeft = Math.min(event.scrollLeft, maxHorizontal);
+                                        if (Math.abs(peer.getScrollLeft() - mappedScrollLeft) > 1) peer.setScrollLeft(mappedScrollLeft);
+                                    } finally {
+                                        link.syncing = false;
+                                    }
+                                };
+                                if (currentMaxHorizontal > 0 && peerMaxHorizontal === 0) window.requestAnimationFrame(syncHorizontal);
+                                else syncHorizontal();
+                            } finally {
+                                link.syncing = false;
+                            }
                         });
                         const updateDiagnostics = (source: string) => {
                             const model = editor.getModel();
@@ -88,6 +123,7 @@ function EditorPane({ language, tab, scrollLink }: { language: EditorTab['langua
                         updateDiagnostics(editor.getValue());
                         editor.onDidChangeModelContent((change) => {
                             if (change.isFlush) return;
+                            updateApiHighlights();
                             const source = editor.getValue(); updateDiagnostics(source);
                             const ctx = currentContext.current;
                             if (language === 'jass' && source !== ctx.codeInput) {

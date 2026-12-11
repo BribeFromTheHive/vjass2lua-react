@@ -8,9 +8,23 @@ export interface SourceAlignment {
 const normalizedLine = (line: string) => {
     let value = line.trim().replace(/^(?:\/\/|--)/u, '--').replace(/^--\s*/u, '');
     if (!value) return '';
-    const functionHeader = value.match(/^(?:private\s+|public\s+|static\s+)*(?:function|method)\s+(\w+)/u)
-        ?? value.match(/^function\s+(?:[\w.]+:)?([\w]+)/u);
+    const sourceClass = value.match(/^(?:public\s+|private\s+)?(struct|module)\s+(\w+)/iu);
+    const generatedClass = value.match(/^(?:local\s+)?(\w+)\s*=\s*Struct\(/u);
+    if (sourceClass) return `${sourceClass[1].toLowerCase()} ${sourceClass[2].toLowerCase()}`;
+    if (generatedClass) return `struct ${generatedClass[1].toLowerCase()}`;
+    const sourceInterface = value.match(/^interface\s+([\w]+)/iu);
+    const generatedInterface = value.match(/^(?:local\s+)?([\w]+)\s*=\s*vJass\.interface\(/u);
+    if (sourceInterface) return `interface ${sourceInterface[1].toLowerCase()}`;
+    if (generatedInterface) return `interface ${generatedInterface[1].toLowerCase()}`;
+    const sourceMethod = value.match(/^(?:private\s+|public\s+|static\s+)*method\s+(\w+)/iu);
+    const sourceFunction = value.match(/^(?:private\s+|public\s+|static\s+)*function\s+(\w+)/iu);
+    const generatedFunction = value.match(/^function\s+(?:[\w.]+:)?([\w]+)/iu);
+    const functionHeader = sourceMethod ?? sourceFunction ?? generatedFunction;
     if (functionHeader) return `function ${functionHeader[1]}`;
+    const sourceLocal = value.match(/^(?:local\s+)?(?:(?:private|public|static|constant|readonly)\s+)*(?:[\w]+\s+)+(?:array\s+)?([\w]+)(?:\s*=.*)?$/iu);
+    const generatedLocal = value.match(/^local\s+([\w]+)(?:\s*=.*)?(?:\s+---@type\b.*)?$/iu);
+    if (sourceLocal) return `local ${sourceLocal[1].toLowerCase()}`;
+    if (generatedLocal) return `local ${generatedLocal[1].toLowerCase()}`;
     if (/^(?:endfunction|endif|endloop|end)$/u.test(value)) return 'end';
     value = value.replace(/^(?:call|set)\s+/u, '').replace(/\s+/gu, ' ');
     return value;

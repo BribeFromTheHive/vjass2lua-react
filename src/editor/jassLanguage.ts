@@ -1,45 +1,111 @@
+import { blizzardFunctions, commonJassTypes, commonNativeFunctions } from './jassBuiltins.ts';
+import { scanSource } from '../parsing-modules/syntax/sourceScanner.ts';
+
 let registered = false;
+const nativeFunctionNames = new Set(commonNativeFunctions.map((name) => name.toLowerCase()));
+const blizzardFunctionNames = new Set(blizzardFunctions.map((name) => name.toLowerCase()));
+
+export const getJassBuiltinFunctionRanges = (source: string) => scanSource(source)
+    .filter((token) => token.kind === 'word' && (nativeFunctionNames.has(token.text.toLowerCase()) || blizzardFunctionNames.has(token.text.toLowerCase())))
+    .map((token) => ({
+        start: token.start,
+        end: token.end,
+        kind: nativeFunctionNames.has(token.text.toLowerCase()) ? 'common' as const : 'blizzard' as const,
+    }));
+const keywordSet = new Set([
+    'and', 'array', 'call', 'constant', 'debug', 'defaults', 'else', 'elseif', 'endfunction', 'endglobals',
+    'endinterface', 'endloop', 'endlibrary', 'endmethod', 'endmodule', 'endscope', 'endstruct', 'extends',
+    'function', 'globals', 'if', 'implement', 'implements', 'initializer', 'interface', 'library', 'local',
+    'loop', 'method', 'module', 'native', 'not', 'nothing', 'operator', 'optional', 'or', 'private', 'public',
+    'readonly', 'return', 'returns', 'scope', 'set', 'static', 'struct', 'takes', 'textmacro', 'then', 'thistype',
+    'this', 'type', 'until', 'uses', 'while', 'runtextmacro', 'endtextmacro',
+]);
+
+type JassState = import('monaco-editor').languages.IState & { inBlockComment: boolean };
+const simpleState = (inBlockComment = false): JassState => ({
+    inBlockComment,
+    clone() { return simpleState(inBlockComment); },
+    equals(other) { return (other as typeof this).inBlockComment === inBlockComment; },
+});
+
+const createTokenizer = (): import('monaco-editor').languages.TokensProvider => {
+    const types = new Set([...commonJassTypes, 'boolean', 'integer', 'real', 'string', 'code', 'nothing', 'handle']
+        .map((name) => name.toLowerCase()));
+    const natives = new Set(commonNativeFunctions.map((name) => name.toLowerCase()));
+    const blizzard = new Set(blizzardFunctions.map((name) => name.toLowerCase()));
+    return {
+        getInitialState: () => simpleState(),
+        tokenize(line, state) {
+            let inBlockComment = (state as typeof state & { inBlockComment?: boolean }).inBlockComment ?? false;
+            const tokens: import('monaco-editor').languages.IToken[] = [];
+            const push = (startIndex: number, scopes: string) => tokens.push({ startIndex, scopes });
+            let index = 0;
+            while (index < line.length) {
+                if (inBlockComment) {
+                    const end = line.indexOf('*/', index);
+                    if (end < 0) { push(index, 'comment'); index = line.length; break; }
+                    push(index, 'comment'); index = end + 2; inBlockComment = false; continue;
+                }
+                if (line.startsWith('//', index)) { push(index, line.startsWith('//!', index) ? 'annotation' : 'comment'); break; }
+                if (line.startsWith('/*', index)) { inBlockComment = true; continue; }
+                const char = line[index];
+                if (char === '"' || char === "'") {
+                    const start = index++;
+                    while (index < line.length && line[index] !== char) index += line[index] === '\\' ? 2 : 1;
+                    if (index < line.length) index++;
+                    push(start, 'string'); continue;
+                }
+                const word = line.slice(index).match(/^[A-Za-z_$][\w$]*/)?.[0];
+                if (word) {
+                    const lower = word.toLowerCase();
+                    const scope = types.has(lower) ? 'keyword' : natives.has(lower) ? 'support.function'
+                        : blizzard.has(lower) ? 'entity.name.function' : keywordSet.has(lower) ? 'keyword'
+                            : /^bj_[\w$]+$/i.test(word) || /^[A-Z][A-Z0-9_]*$/.test(word) ? 'keyword' : 'identifier';
+                    push(index, scope);
+                    index += word.length; continue;
+                }
+                if (/\d/.test(char)) {
+                    const number = line.slice(index).match(/^\d+(?:\.\d+)?/)?.[0] ?? char;
+                    push(index, 'number'); index += number.length; continue;
+                }
+                index++;
+            }
+            if (!tokens.length || tokens[0].startIndex > 0) tokens.unshift({ startIndex: 0, scopes: 'source' });
+            return { tokens, endState: simpleState(inBlockComment) };
+        },
+    };
+};
 
 /** Registers JASS/vJASS with the same Monaco instance used by the React editor. */
 export const registerJassLanguage = (monaco: typeof import('monaco-editor')) => {
-    if (registered || monaco.languages.getLanguages().some(({ id }) => id === 'jass')) {
+    monaco.editor.defineTheme('vjass-dark', {
+        base: 'vs-dark',
+        inherit: true,
+        rules: [
+            { token: 'keyword', foreground: '569CD6' },
+            { token: 'keyword.jass', foreground: '569CD6' },
+            { token: 'type', foreground: '569CD6', fontStyle: 'bold' },
+            { token: 'type.jass', foreground: '569CD6', fontStyle: 'bold' },
+            { token: 'blizzardFunction', foreground: 'D16969' },
+            { token: 'blizzardFunction.jass', foreground: 'D16969' },
+            { token: 'commonNative', foreground: 'C586C0' },
+            { token: 'commonNative.jass', foreground: 'C586C0' },
+            { token: 'entity.name.function', foreground: 'D16969' },
+            { token: 'support.function', foreground: 'C586C0' },
+            { token: 'warcraftGlobal', foreground: '569CD6' },
+        ],
+        colors: {},
+    });
+    monaco.editor.setTheme('vjass-dark');
+    if (registered) {
         registered = true;
         return;
     }
 
-    monaco.languages.register({ id: 'jass', extensions: ['.j', '.jass', '.vjass'] });
-    monaco.languages.setMonarchTokensProvider('jass', {
-        defaultToken: '',
-        tokenPostfix: '.jass',
-        keywords: [
-            'and', 'array', 'call', 'constant', 'debug', 'else', 'elseif', 'endfunction',
-            'endif', 'endloop', 'endmethod', 'endstruct', 'endglobals', 'endlibrary',
-            'endscope', 'extends', 'function', 'globals', 'if', 'implements', 'initializer',
-            'integer', 'library', 'loop', 'method', 'module', 'native', 'not', 'nothing',
-            'or', 'private', 'public', 'return', 'scope', 'set', 'static', 'struct',
-            'takes', 'then', 'type', 'until', 'uses', 'while', 'returns', 'local',
-        ],
-        operators: ['=', '==', '!=', '<', '>', '<=', '>=', '+', '-', '*', '/', 'and', 'or', 'not'],
-        tokenizer: {
-            root: [
-                [/\/\/!.*/, 'annotation'],
-                [/\/\/.*/, 'comment'],
-                [/\/\*/, 'comment', '@comment'],
-                [/[{}()[\]]/, '@brackets'],
-                [/[;,.]/, 'delimiter'],
-                [/[0-9]+(\.[0-9]+)?/, 'number'],
-                [/[a-zA-Z_$][\w$]*/, { cases: { '@keywords': 'keyword', '@default': 'identifier' } }],
-                [/[=><!+*/-]/, { cases: { '@operators': 'operator', '@default': '' } }],
-                [/["']([^"'\\]|\\.)*["']/, 'string'],
-                [/\s+/, 'white'],
-            ],
-            comment: [
-                [/[^*/]+/, 'comment'],
-                [/\*\//, 'comment', '@pop'],
-                [new RegExp('[*/]'), 'comment'],
-            ],
-        },
-    });
+    if (!monaco.languages.getLanguages().some(({ id }) => id === 'jass')) {
+        monaco.languages.register({ id: 'jass', extensions: ['.j', '.jass', '.vjass'] });
+    }
+    monaco.languages.setTokensProvider('jass', createTokenizer());
     monaco.languages.setLanguageConfiguration('jass', {
         comments: { lineComment: '//', blockComment: ['/*', '*/'] },
         brackets: [['{', '}'], ['(', ')'], ['[', ']']],
