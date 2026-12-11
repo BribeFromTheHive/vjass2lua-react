@@ -123,9 +123,14 @@ endfunction
 
         const code = compileSource(source, { preserveAssignmentAlignment: true }).code;
         const alignedGlobals = code.split('\n').filter((line) => /(?:shortName|longerName)\s+=/u.test(line));
-        const alignedLocals = code.split('\n').filter((line) => /local (?:shortLocal|longerLocal)\s+=/u.test(line));
+        const alignedLocals = code.split('\n').filter((line) => /local\s+(?:shortLocal|longerLocal)\s+=/u.test(line));
         expect(new Set(alignedGlobals.map((line) => line.indexOf('='))).size).toBe(1);
         expect(new Set(alignedLocals.map((line) => line.indexOf('='))).size).toBe(1);
+
+        const singleLocal = compileSource('function sample takes nothing returns nothing\n    local integer i = 0\nendfunction', {
+            preserveAssignmentAlignment: true,
+        }).code;
+        expect(singleLocal).toContain('local         i = 0');
     });
 
     it('places Emmy type hints beside their variable assignments', () => {
@@ -140,7 +145,7 @@ endfunction`, {
         }).code;
 
         expect(code).toContain('SETTING__timeout      = 0.03 ---@type number');
-        expect(code).toContain('local projectileCount         = 2 ---@type integer');
+        expect(code).toContain('local         projectileCount = 2 ---@type integer');
     });
 
     it('does not emit redundant nil assignments for uninitialized locals or private globals', () => {

@@ -364,7 +364,9 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             const assignment = assignmentToken?.start ?? -1;
             if (type === 'integer') integerNames.add(name);
             if (type === 'string') stringNames.add(name);
-            const leftHandSide = `local ${name}`;
+            const leftHandSide = options.preserveAssignmentAlignment
+                ? `local ${' '.repeat(type.length)} ${name}`
+                : `local ${name}`;
             const assignmentGap = options.preserveAssignmentAlignment && assignmentToken
                 ? ' '.repeat(Math.max(1, assignment - leftHandSide.length))
                 : ' ';
