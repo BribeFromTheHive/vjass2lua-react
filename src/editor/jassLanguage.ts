@@ -39,6 +39,7 @@ const createTokenizer = (): import('monaco-editor').languages.TokensProvider => 
         tokenize(line, state) {
             let inBlockComment = (state as typeof state & { inBlockComment?: boolean }).inBlockComment ?? false;
             const tokens: import('monaco-editor').languages.IToken[] = [];
+            let previousWord = '';
             const push = (startIndex: number, scopes: string) => tokens.push({ startIndex, scopes });
             let index = 0;
             while (index < line.length) {
@@ -59,16 +60,20 @@ const createTokenizer = (): import('monaco-editor').languages.TokensProvider => 
                 const word = line.slice(index).match(/^[A-Za-z_$][\w$]*/)?.[0];
                 if (word) {
                     const lower = word.toLowerCase();
+                    const followingText = line.slice(index + word.length);
+                    const isFunctionName = ['function', 'method', 'native', 'call'].includes(previousWord) || /^\s*\(/u.test(followingText);
                     const scope = types.has(lower) ? 'keyword' : natives.has(lower) ? 'support.function'
                         : blizzard.has(lower) ? 'entity.name.function' : keywordSet.has(lower) ? 'keyword'
-                            : jassGlobalNames.has(lower) ? 'keyword' : 'identifier';
+                            : jassGlobalNames.has(lower) ? 'keyword' : isFunctionName ? 'entity.name.function' : 'identifier';
                     push(index, scope);
+                    previousWord = lower;
                     index += word.length; continue;
                 }
                 if (/\d/.test(char)) {
                     const number = line.slice(index).match(/^\d+(?:\.\d+)?/)?.[0] ?? char;
                     push(index, 'number'); index += number.length; continue;
                 }
+                if (!/\s/u.test(char)) previousWord = '';
                 index++;
             }
             if (!tokens.length || tokens[0].startIndex > 0) tokens.unshift({ startIndex: 0, scopes: 'source' });
@@ -122,7 +127,7 @@ export const registerJassLanguage = (monaco: typeof import('monaco-editor')) => 
             { open: '"', close: '"' },
         ],
         indentationRules: {
-            increaseIndentPattern: /^\s*(?:.*\{\s*|(?:library|scope|struct|module|interface|globals|function|method|loop)\b.*|if\b.*\bthen\s*)$/i,
+            increaseIndentPattern: /^\s*(?:.*\{\s*|(?:library|scope|struct|module|interface|globals|function|method|loop)\b.*|if\b.*\bthen\s*|else\b.*|elseif\b.*\bthen\s*)$/i,
             decreaseIndentPattern: /^\s*(?:\}|end(?:function|method|struct|module|interface|library|scope|globals|loop)|endif|else|elseif\b).*$/i,
         },
         onEnterRules: [
@@ -131,10 +136,46 @@ export const registerJassLanguage = (monaco: typeof import('monaco-editor')) => 
                 action: { indentAction: monaco.languages.IndentAction.Indent },
             },
             {
+                beforeText: /^\s*(?:function|method)\b.*$/i,
+                action: { indentAction: monaco.languages.IndentAction.Indent },
+            },
+            {
+                beforeText: /^\s*(?:loop|globals|library|scope|struct|module|interface)\b.*$/i,
+                action: { indentAction: monaco.languages.IndentAction.Indent },
+            },
+            {
+                beforeText: /^\s*if\b.*\bthen\s*$/i,
+                action: { indentAction: monaco.languages.IndentAction.Indent },
+            },
+            {
+                beforeText: /^\s*(?:else|elseif\b.*\bthen)\s*$/i,
+                action: { indentAction: monaco.languages.IndentAction.Indent },
+            },
+            {
                 beforeText: /^\s*(?:endfunction|endmethod|endstruct|endmodule|endinterface|endlibrary|endscope|endglobals|endloop|endif|else|elseif\b).*$/i,
                 action: { indentAction: monaco.languages.IndentAction.Outdent },
             },
         ],
+    });
+    monaco.languages.registerOnTypeFormattingEditProvider('jass', {
+        autoFormatTriggerCharacters: ['n', 'd', 't', 'e', 'y', 's', 'p', 'f'],
+        provideOnTypeFormattingEdits(model, position, _character) {
+            const lineNumber = position.lineNumber;
+            const line = model.getLineContent(lineNumber);
+            if (!/^\s*(?:end(?:function|method|struct|module|interface|library|scope|globals|loop)|endif)\s*$/iu.test(line)) return [];
+            const firstContentColumn = model.getLineFirstNonWhitespaceColumn(lineNumber);
+            if (firstContentColumn <= 1) return [];
+            const indentation = line.slice(0, firstContentColumn - 1);
+            const { insertSpaces, tabSize } = model.getOptions();
+            const indentUnit = insertSpaces ? ' '.repeat(tabSize) : '\t';
+            const nextIndentation = indentation.endsWith(indentUnit)
+                ? indentation.slice(0, -indentUnit.length)
+                : indentation.replace(/[ \t]{1,4}$/u, '');
+            return [{
+                range: new monaco.Range(lineNumber, 1, lineNumber, firstContentColumn),
+                text: nextIndentation,
+            }];
+        },
     });
     registered = true;
 };

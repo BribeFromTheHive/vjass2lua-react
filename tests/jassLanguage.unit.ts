@@ -24,17 +24,22 @@ describe('vJASS syntax highlighting', () => {
 
     it('recognizes interface, modifiers, and Warcraft handle types as keywords', () => {
         let provider: import('monaco-editor').languages.TokensProvider | undefined;
+        let onTypeProvider: import('monaco-editor').languages.OnTypeFormattingEditProvider | undefined;
         let theme: { rules: Array<{ token: string; foreground: string }> } | undefined;
         const languages = {
             IndentAction: { Indent: 1, Outdent: 3 },
             getLanguages: () => [],
             register: vi.fn(),
+            registerOnTypeFormattingEditProvider: (_id: string, value: NonNullable<typeof onTypeProvider>) => { onTypeProvider = value; return { dispose: vi.fn() }; },
             setTokensProvider: (_id: string, value: NonNullable<typeof provider>) => { provider = value; return { dispose: vi.fn() }; },
             setLanguageConfiguration: vi.fn(),
         };
+        class MockRange {
+            constructor(public startLineNumber: number, public startColumn: number, public endLineNumber: number, public endColumn: number) {}
+        }
         const editor = { defineTheme: (_name: string, value: typeof theme) => { theme = value; }, setTheme: vi.fn() };
 
-        registerJassLanguage({ languages, editor } as unknown as typeof import('monaco-editor'));
+        registerJassLanguage({ languages, editor, Range: MockRange } as unknown as typeof import('monaco-editor'));
 
         const state = provider?.getInitialState();
         const tokens = provider?.tokenize('interface unit DebugS InitBlizzard bj_PI TRUE null true false endif exitwhen requires bj_NotARealGlobal', state!).tokens;
@@ -46,5 +51,16 @@ describe('vJASS syntax highlighting', () => {
             { token: 'blizzardFunction', foreground: 'D16969' },
             { token: 'commonNative', foreground: 'C586C0' },
         ]));
+
+        const functionTokens = provider?.tokenize('function Custom takes nothing returns nothing\ncall Custom()\nCustom()', state!).tokens;
+        expect(functionTokens?.filter(({ scopes }) => scopes === 'entity.name.function').length).toBe(3);
+
+        const edits = onTypeProvider?.provideOnTypeFormattingEdits({
+            getLineContent: () => '    endfunction',
+            getLineFirstNonWhitespaceColumn: () => 5,
+            getOptions: () => ({ insertSpaces: true, tabSize: 4 }),
+        } as unknown as import('monaco-editor').editor.ITextModel, { lineNumber: 3, column: 15 } as import('monaco-editor').Position,
+        'n', {} as import('monaco-editor').languages.FormattingOptions, {} as import('monaco-editor').CancellationToken);
+        expect(edits).toEqual([{ range: new MockRange(3, 1, 3, 5), text: '' }]);
     });
 });

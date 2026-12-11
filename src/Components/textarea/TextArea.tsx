@@ -20,7 +20,7 @@ type ScrollLink = {
 };
 
 const options = { selectOnLineNumbers: true, roundedSelection: false, readOnly: false,
-    cursorStyle: 'line', automaticLayout: true, autoIndent: 'advanced', tabSize: 4,
+    cursorStyle: 'line', automaticLayout: true, autoIndent: 'full', formatOnType: true, tabSize: 4,
     insertSpaces: true, detectIndentation: false, tabFocusMode: false } as const;
 
 function EditorPane({ language, tab, scrollLink }: { language: EditorTab['language']; tab?: EditorTab; scrollLink: MutableRefObject<ScrollLink> }) {

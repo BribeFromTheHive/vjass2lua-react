@@ -36,6 +36,33 @@ test.beforeEach(async ({ page }) => {
     await expect(editor(page)).toBeVisible();
 });
 
+test('keeps multiline JASS block source intact while typing closing keywords', async ({ page }) => {
+    const cases = [
+        ['function foo takes nothing returns nothing', 'local integer i', 'endfunction'],
+        ['method foo takes nothing returns nothing', 'call DoNothing()', 'endmethod'],
+        ['loop', 'exitwhen true', 'endloop'],
+        ['if true then', 'call DoNothing()', 'endif'],
+        ['if true then', 'call DoNothing()', 'else', 'call DoNothing()', 'endif'],
+        ['globals', 'integer count', 'endglobals'],
+        ['library Foo', 'function Bar takes nothing returns nothing', 'endfunction', 'endlibrary'],
+        ['scope Foo', 'function Bar takes nothing returns nothing', 'endfunction', 'endscope'],
+        ['struct Foo', 'method Bar takes nothing returns nothing', 'endmethod', 'endstruct'],
+    ];
+    for (const lines of cases) {
+        await replaceEditorText(page, lines[0]);
+        for (const line of lines.slice(1)) {
+            await page.keyboard.press('Enter');
+            await page.keyboard.type(line);
+        }
+        await page.waitForTimeout(100);
+        await page.keyboard.press('Control+Home');
+        const lineFor = (text: string) => page.getByTestId('jass-editor').locator('.view-line').filter({ hasText: text }).first();
+        for (let index = 0; index < lines.length; index++) {
+            await expect(lineFor(lines[index])).toContainText(lines[index]);
+        }
+    }
+});
+
 for (const [name, resource, optional] of [
     ['Damage Engine', 'DamageEngine', ' Optional libraries not included: AttackIndexer.'],
     ['RetroFade', 'RetroFade', ''],
