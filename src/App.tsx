@@ -15,7 +15,7 @@ const App = () => {
                     <div className="app-brand">
                         <div className="brand-kicker"><span className="brand-kicker-dot" /> WARCRAFT III · SOURCE TRANSPILER</div>
                         <h1>vJass<span>2Lua</span></h1>
-                        <p>Explore vJASS and Zinc as Warcraft III Lua, side by side.</p>
+                        <p>Transcompile vJASS and Zinc into Warcraft III Lua.</p>
                     </div>
                     <TopButtonsComponent />
                 </header>

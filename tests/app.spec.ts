@@ -595,10 +595,12 @@ test('stacks the editors on mobile while keeping toolbar actions visible', async
 });
 
 test('provides a default How to use guide', async ({ page }) => {
+    await expect(page.getByText('Transcompile vJASS and Zinc into Warcraft III Lua.', { exact: true })).toBeVisible();
     const guideTab = page.getByRole('tab', { name: 'How to use' });
     await expect(guideTab).toHaveAttribute('aria-selected', 'true');
     await expect(guideTab).toBeVisible();
     const guide = page.getByRole('tabpanel');
+    await expect(guide.getByRole('heading', { name: 'Convert vJASS and Zinc into Lua' })).toBeVisible();
     await expect(guide).toContainText(/syntax highlighting/i);
     await expect(guide).toContainText('Lua translation as you work');
     await expect(guide).toContainText('Required libraries must be open in a source tab');

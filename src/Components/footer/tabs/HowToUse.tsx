@@ -27,7 +27,7 @@ const Intro = () => (
         <div className="guide-intro">
             <div className="guide-intro-copy">
                 <span className="guide-eyebrow">A QUICK TOUR</span>
-                <h2>Explore vJASS as Lua</h2>
+                <h2>Convert vJASS and Zinc into Lua</h2>
                 <p>
                     vJass2Lua understands vJASS and Zinc syntax, highlights your source,
                     and lets you inspect the Lua translation as you work. Choose automatic
