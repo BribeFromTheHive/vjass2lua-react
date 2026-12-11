@@ -4,14 +4,12 @@ import { describe, expect, it } from 'vitest';
 import luaparse from 'luaparse';
 import { transcompile } from '../src/parsing-modules/transcompile.ts';
 
-const benchmarkPath = fileURLToPath(new URL('../benchmarks/fixtures/DamageEngine.j', import.meta.url));
+const benchmarkPath = fileURLToPath(new URL('../benchmarks/vJass/DamageEngine.j', import.meta.url));
 const referenceLuaPath = fileURLToPath(new URL('../benchmarks/fixtures/DamageEngine.lua', import.meta.url));
 const config = {
-    autoConvert: false,
-    autoCopy: false,
     commentDebug: true,
     deleteComments: false,
-    deleteEmmy: false,
+    includeEmmy: true,
     shouldDeleteLineBreaks: false,
     avoidRepeatUntil: false,
     deleteNatives: true,
@@ -52,7 +50,7 @@ describe('DamageEngine benchmark', () => {
 
         const withoutEmmy = transcompile(source, {
             spacing: 4,
-            config: { ...config, deleteEmmy: true },
+            config: { ...config, includeEmmy: false },
             isConverted: { current: false },
             prevText: { current: '' },
         } as never);

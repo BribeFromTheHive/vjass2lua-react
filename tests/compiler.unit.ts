@@ -2,10 +2,70 @@ import { describe, expect, it } from 'vitest';
 import { compileJassLines } from '../src/parsing-modules/syntax/lineCompiler.ts';
 import { canCompileJassLines } from '../src/parsing-modules/syntax/lineCompiler.ts';
 import { parseProgram } from '../src/parsing-modules/syntax/containerParser.ts';
-import { compileSource } from '../src/parsing-modules/compiler.ts';
+import { compileSource, compileSources } from '../src/parsing-modules/compiler.ts';
 import { transcompile } from '../src/parsing-modules/transcompile.ts';
+import customProjectiles from '../benchmarks/vJass/CustomProjectiles.j?raw';
 
 describe('line-oriented JASS compiler', () => {
+    it('shares definitions across a batch while keeping errors with their source', () => {
+        const [consumer, definitions, invalid] = compileSources([
+            '//! runtextmacro DECLARE()',
+            '//! textmacro DECLARE\nfunction Shared takes nothing returns nothing\nendfunction\n//! endtextmacro',
+            'function Broken takes nothing returns nothing\nPing()\nendfunction',
+        ]);
+        expect(consumer.code).toContain('function Shared()');
+        expect(definitions.code.trim()).toBe('');
+        expect(invalid.fatalDiagnostics).toContain("JASS function calls must use 'call' at line 2");
+    });
+    it('folds library static branches and emits flags only for surviving references', () => {
+        const source = `library Main
+function Run takes nothing returns nothing
+    static if LIBRARY_Dep then
+        call Present()
+    elseif LIBRARY_Missing then
+        call Absent()
+    else
+        call Fallback()
+    endif
+endfunction
+endlibrary`;
+        const dependency = 'library Dep\nendlibrary';
+        const result = compileSource(source, {}, [dependency]);
+        expect(result.fatalDiagnostics).toEqual([]);
+        expect(result.code).toContain('    Present()');
+        expect(result.code).toContain('-- call Absent()');
+        expect(result.code).toContain('-- call Fallback()');
+        expect(result.code).not.toContain('LIBRARY_');
+        expect(compileSource(source).code).toContain('-- call Present()');
+        expect(compileSource(dependency, {}, [source]).code).not.toContain('LIBRARY_Dep');
+        const runtimeUse = source.replace('static if', 'if');
+        expect(compileSource(dependency, {}, [runtimeUse]).code).toContain('LIBRARY_Dep = true');
+    });
+
+    it('expands shared raw textmacros and resolves modules from other sources', () => {
+        const source = `library Demo
+struct Example
+    implement Shared
+endstruct
+//! runtextmacro MAKE_READER("ReadPrefix")
+endlibrary`;
+        const peer = `module Shared
+    integer value = 12
+endmodule
+//! textmacro MAKE_READER takes NAME
+function $NAME$ takes nothing returns string
+    return SCOPE_PREFIX
+endfunction
+//! endtextmacro`;
+        const result = compileSource(source, {}, [peer]);
+        expect(result.fatalDiagnostics).toEqual([]);
+        expect(result.code).toContain("local SCOPE_PREFIX = 'Demo_'");
+        expect(result.code).not.toContain('local SCOPE_PRIVATE');
+        expect(result.code).toContain("vJass.implement('Shared', '', Example)");
+        expect(result.code).toContain('function ReadPrefix()');
+        expect(compileSource(source).fatalDiagnostics).toContain('Unresolved textmacro MAKE_READER');
+    });
+
     it.each(['Ping()', 'this.ping()', '.ping()', 'items[index].ping()', 'debug this.ping()'])(
         'requires call before a standalone JASS invocation: %s', (statement) => {
             const source = `struct Demo
@@ -171,6 +231,13 @@ describe('line-oriented JASS compiler', () => {
         expect(program.children[1].header).toContain('textmacro MakeValue');
     });
 
+    it('parses Custom Projectiles interface signatures without leaving the library open', () => {
+        const program = parseProgram(customProjectiles);
+        expect(program.diagnostics).not.toContain(expect.stringContaining('Unclosed library'));
+        expect(program.children.map(({ kind }) => kind)).toEqual(['library']);
+        expect(program.children[0].children.some(({ kind }) => kind === 'interface')).toBe(true);
+    });
+
     it('does not close a struct on keywords inside strings or comments', () => {
         const source = [
             'struct Example',
@@ -225,7 +292,7 @@ describe('line-oriented JASS compiler', () => {
             'endfunction',
         ].join('\n'), {
             spacing: 4,
-            config: { autoCopy: false, deleteEmmy: false, useAlias: false },
+            config: { useAlias: false },
             isConverted: { current: false },
             prevText: { current: '' },
         } as never)).toThrow("JASS assignments must use 'set'");
@@ -238,7 +305,7 @@ describe('line-oriented JASS compiler', () => {
             'endfunction',
         ].join('\n'), {
             spacing: 4,
-            config: { autoCopy: false, deleteEmmy: false, useAlias: false },
+            config: { useAlias: false },
             isConverted: { current: false },
             prevText: { current: '' },
         } as never);

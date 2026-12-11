@@ -1,12 +1,4 @@
 export const configOptions = {
-    autoConvert: {
-        label: 'Convert on paste',
-        defaultValue: false,
-    },
-    autoCopy: {
-        label: 'Copy on convert',
-        defaultValue: true,
-    },
     commentDebug: {
         label: 'Comment-out debug lines',
         defaultValue: true,
@@ -15,18 +7,14 @@ export const configOptions = {
         label: 'Delete comments',
         defaultValue: false,
     },
-    deleteEmmy: {
-        label: 'Delete Emmy Annotation',
-        defaultValue: false,
-        change: 'onDeleteEmmy()',
-    },
+    includeEmmy: { label: 'Include Emmy annotations', defaultValue: true },
     shouldDeleteLineBreaks: {
         label: 'Delete extra linebreaks',
         defaultValue: false,
         change: 'deleteLineBreaks()',
     },
     avoidRepeatUntil: {
-        label: "Don't use repeat...until loops",
+        label: 'Use while loops instead of repeat...until',
         defaultValue: false,
     },
     deleteNatives: {
@@ -34,8 +22,8 @@ export const configOptions = {
         defaultValue: true,
     },
     useAlias: {
-        label: 'Use @type one-liner instead of multi-line @param',
-        defaultValue: false,
+        label: 'Use @type one-liner instead of @param/@return',
+        defaultValue: true,
     },
 } as const;
 

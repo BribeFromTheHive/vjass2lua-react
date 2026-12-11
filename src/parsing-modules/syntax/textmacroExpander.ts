@@ -59,70 +59,79 @@ const expandDefinition = (body: string, names: string[], values: string[]) => {
 };
 
 /** Expands textmacros before AST construction, matching JassHelper's phase ordering. */
-export const expandTextmacros = (source: string): TextmacroExpansionResult => {
+export const expandTextmacroBatch = (sources: readonly string[]): TextmacroExpansionResult[] => {
     const definitions = new Map<string, TextmacroDefinition>();
-    const diagnostics: string[] = [];
-    const sourceLines = source.split(/\r?\n/u);
-    const remaining: string[] = [];
 
-    for (let index = 0; index < sourceLines.length; index++) {
-        const parts = directiveParts(sourceLines[index]);
-        if (!parts || parts[0] !== 'textmacro') {
-            remaining.push(sourceLines[index]);
-            continue;
-        }
-        const name = parts[1];
-        if (!name) {
-            diagnostics.push(`Textmacro without a name at line ${index + 1}`);
-            continue;
-        }
-        const takesIndex = parts.indexOf('takes');
-        const argumentsList = takesIndex >= 0 ? splitArguments(parts.slice(takesIndex + 1).join(' ')) : [];
-        const body: string[] = [];
-        let closed = false;
-        for (index++; index < sourceLines.length; index++) {
-            const nestedParts = directiveParts(sourceLines[index]);
-            if (nestedParts?.[0] === 'endtextmacro') {
-                closed = true;
-                break;
+    function collect(input: string, errors: string[]) {
+        const sourceLines = input.split(/\r?\n/u);
+        const remaining: string[] = [];
+
+        for (let index = 0; index < sourceLines.length; index++) {
+            const parts = directiveParts(sourceLines[index]);
+            if (!parts || parts[0] !== 'textmacro') {
+                remaining.push(sourceLines[index]);
+                continue;
             }
-            body.push(sourceLines[index]);
+            const name = parts[1];
+            if (!name) {
+                errors.push(`Textmacro without a name at line ${index + 1}`);
+                continue;
+            }
+            const takesIndex = parts.indexOf('takes');
+            const argumentsList = takesIndex >= 0 ? splitArguments(parts.slice(takesIndex + 1).join(' ')) : [];
+            const body: string[] = [];
+            let closed = false;
+            for (index++; index < sourceLines.length; index++) {
+                const nestedParts = directiveParts(sourceLines[index]);
+                if (nestedParts?.[0] === 'endtextmacro') {
+                    closed = true;
+                    break;
+                }
+                body.push(sourceLines[index]);
+            }
+            if (!closed) errors.push(`Unclosed textmacro ${name} at line ${index + 1}`);
+            definitions.set(name, { arguments: argumentsList, body: body.join('\n') });
         }
-        if (!closed) diagnostics.push(`Unclosed textmacro ${name} at line ${index + 1}`);
-        definitions.set(name, { arguments: argumentsList, body: body.join('\n') });
+        return remaining;
     }
 
-    let expanded = remaining.join('\n');
-    for (let pass = 0; pass < 16; pass++) {
-        let changed = false;
-        expanded = expanded.split(/\r?\n/u).map((line) => {
-            const parts = directiveParts(line);
-            if (!parts || parts[0] !== 'runtextmacro') return line;
-            let invocation = line.trim().slice(3).trim().slice('runtextmacro'.length).trim();
-            const optional = invocation.startsWith('optional ');
-            if (optional) invocation = invocation.slice('optional '.length).trim();
-            const nameEnd = invocation.search(/[\s(]/u);
-            const name = invocation.slice(0, nameEnd >= 0 ? nameEnd : invocation.length);
-            const open = line.indexOf('(');
-            const close = line.lastIndexOf(')');
-            const rawArguments = open >= 0 && close > open ? line.slice(open + 1, close) : '';
-            if (!name) return line;
-            const definition = definitions.get(name);
-            if (!definition) {
-                if (!optional) diagnostics.push(`Unresolved textmacro ${name}`);
+    const collected = sources.map((source) => {
+        const diagnostics: string[] = [];
+        return { remaining: collect(source, diagnostics), diagnostics };
+    });
+    return collected.map(({ remaining, diagnostics }) => {
+        let expanded = remaining.join('\n');
+        for (let pass = 0; pass < 16; pass++) {
+            let changed = false;
+            expanded = expanded.split(/\r?\n/u).map((line) => {
+                const parts = directiveParts(line);
+                if (!parts || parts[0] !== 'runtextmacro') return line;
+                let invocation = line.trim().slice(3).trim().slice('runtextmacro'.length).trim();
+                const optional = invocation.startsWith('optional ');
+                if (optional) invocation = invocation.slice('optional '.length).trim();
+                const nameEnd = invocation.search(/[\s(]/u);
+                const name = invocation.slice(0, nameEnd >= 0 ? nameEnd : invocation.length);
+                const open = line.indexOf('(');
+                const close = line.lastIndexOf(')');
+                const rawArguments = open >= 0 && close > open ? line.slice(open + 1, close) : '';
+                if (!name) return line;
+                const definition = definitions.get(name);
+                if (!definition) {
+                    if (!optional) diagnostics.push(`Unresolved textmacro ${name}`);
+                    const indent = line.slice(0, line.length - line.trimStart().length);
+                    const suffix = rawArguments.trim() ? `, ${rawArguments.trim()}` : '';
+                    return `${indent}call vJass.runtextmacro("${name}"${suffix})`;
+                }
+                changed = true;
+                const values = invocationArguments(rawArguments);
                 const indent = line.slice(0, line.length - line.trimStart().length);
-                const suffix = rawArguments.trim() ? `, ${rawArguments.trim()}` : '';
-                return `${indent}call vJass.runtextmacro("${name}"${suffix})`;
-            }
-            changed = true;
-            const values = invocationArguments(rawArguments);
-            const indent = line.slice(0, line.length - line.trimStart().length);
-            return expandDefinition(definition.body, definition.arguments, values)
-                .split('\n')
-                .map((bodyLine) => bodyLine.trim() ? indent + bodyLine : bodyLine)
-                .join('\n');
-        }).join('\n');
-        if (!changed) break;
-    }
-    return { code: expanded, diagnostics };
+                return expandDefinition(definition.body, definition.arguments, values)
+                    .split('\n')
+                    .map((bodyLine) => bodyLine.trim() ? indent + bodyLine : bodyLine)
+                    .join('\n');
+            }).join('\n');
+            if (!changed) break;
+        }
+        return { code: expanded, diagnostics };
+    });
 };

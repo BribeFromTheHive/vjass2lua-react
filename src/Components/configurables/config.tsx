@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import './config.css';
 import { configOptionKeys, configOptions } from './config.model.ts';
 import { ConfigContext } from '../../ConfigContext.ts';
@@ -7,30 +8,37 @@ const Config = () => {
     const { spacing, setSpacing, config, setConfig } = useContext(ConfigContext);
     const [isOpen, setIsOpen] = useState(false);
     const closeButton = useRef<HTMLButtonElement>(null);
+    const trigger = useRef<HTMLButtonElement>(null);
 
     useEffect(() => {
         if (!isOpen) return undefined;
+        const triggerElement = trigger.current;
         const handleKeyDown = (event: KeyboardEvent) => {
             if (event.key === 'Escape') setIsOpen(false);
         };
-        document.addEventListener('keydown', handleKeyDown);
+        document.addEventListener('keydown', handleKeyDown, true);
         closeButton.current?.focus();
-        return () => document.removeEventListener('keydown', handleKeyDown);
+        return () => {
+            document.removeEventListener('keydown', handleKeyDown, true);
+            triggerElement?.focus();
+        };
     }, [isOpen]);
 
     return (
         <>
             <button
+                ref={trigger}
                 type="button"
                 className="config-trigger"
                 aria-label="Open editor options"
                 aria-expanded={isOpen}
+                aria-haspopup="dialog"
                 title="Editor options"
                 onClick={() => setIsOpen(true)}
             >
                 <span className="config-icon" aria-hidden="true">&#9881;</span>
             </button>
-            {isOpen && (
+            {isOpen && createPortal(
                 <div
                     className="config-modal-backdrop"
                     role="presentation"
@@ -75,11 +83,12 @@ const Config = () => {
                                 </select>
                             </label>
                             {configOptionKeys.map((key) => (
-                                <label className="form-check" key={key}>
+                                <label className={'form-check' + (key === 'useAlias' ? ' form-check-suboption' : '')} key={key}>
                                     <input
                                         type="checkbox"
                                         className="form-check-input"
                                         checked={config[key]}
+                                        disabled={key === 'useAlias' && !config.includeEmmy}
                                         onChange={() => setConfig((previous) => ({
                                             ...previous,
                                             [key]: !previous[key],
@@ -92,7 +101,8 @@ const Config = () => {
                             ))}
                         </div>
                     </section>
-                </div>
+                </div>,
+                document.body,
             )}
         </>
     );

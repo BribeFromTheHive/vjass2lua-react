@@ -76,9 +76,8 @@ it('qualifies nested private and public scopes separately from public exports', 
             endfunction
         endscope
     endscope`);
-    expect(code).toContain("local SCOPE_PREFIX = 'A__'");
-    expect(code).toContain("local SCOPE_PREFIX = 'A__B__'");
-    expect(code).toContain("local SCOPE_PREFIX = 'A__C_'");
+    expect(code).not.toContain('local SCOPE_PREFIX');
+    expect(code).not.toContain('local SCOPE_PRIVATE');
     expect(code.match(/local function Read\(/gu)).toHaveLength(2);
     expect(code).not.toMatch(/function A__/u);
     runLua('function OnInit(callback) callback() end', code, `

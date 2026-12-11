@@ -4,6 +4,7 @@ import type { ContainerKind, ContainerNode, ProgramNode } from './ast.ts';
 import { compileJassLines, expression, jassArrayInitializer } from './lineCompiler.ts';
 
 export interface AstCompilerOptions {
+    referencedLibraryFlags?: ReadonlySet<string>;
     spacing?: number;
     useAlias?: boolean;
     commentDebug?: boolean;
@@ -21,6 +22,12 @@ type CompileContext = {
     scopePrefix?: string;
     publicPrefix?: string;
     qualifiedPrefix?: string;
+    moduleScope?: string;
+    resolveModule?: (name: string, scope: string) => ModuleDefinition | undefined;
+    expandingModules?: ReadonlySet<ContainerNode>;
+    diagnostics?: string[];
+    owner?: ProgramNode;
+    classStart?: number;
     className?: string;
     classKind?: 'struct' | 'module';
     receiver?: string;
@@ -31,6 +38,8 @@ type CompileContext = {
     privateFields?: Map<string, string>;
     privateMethods?: Map<string, boolean>;
 };
+
+type ModuleDefinition = { program: ProgramNode; node: ContainerNode; scope: string };
 
 const unsupportedKinds = new Set<ContainerKind>([
     'zinc', 'textmacro',
@@ -191,7 +200,27 @@ const renderClassRaw = (source: string, context: CompileContext, options: AstCom
         if (tokens[1] === 'keyword' || tokens[0] === 'keyword') return '';
         if (tokens[0] === 'implement') {
             const name = tokens[tokens[1] === 'optional' ? 2 : 1];
-            return name ? `${spacing.repeat(context.indent)}vJass.implement('${name}', ${context.scopePrefix ?? "''"}, ${context.receiver})` : '';
+            if (!name) return '';
+            const definition = context.resolveModule?.(name, context.moduleScope ?? '');
+            if (!definition) {
+                return tokens[1] === 'optional' ? ''
+                    : `${spacing.repeat(context.indent)}vJass.implement('${name}', ${context.scopePrefix ?? "''"}, ${context.receiver})`;
+            }
+            if (context.expandingModules?.has(definition.node)) {
+                context.diagnostics?.push(`Circular module implementation involving ${name}`);
+                return '';
+            }
+            const scope = `'${definition.scope ? definition.scope + '_' : ''}'`;
+            const implementation = `${spacing.repeat(context.indent)}vJass.implement('${name}', ${scope}, ${context.receiver})`;
+            if (!context.expandingModules && definition.program === context.owner && definition.scope === (context.moduleScope ?? '')
+                && definition.node.location.end <= (context.classStart ?? 0)) return implementation;
+            const declaration = renderClass(definition.program, definition.node, {
+                ...context,
+                moduleScope: definition.scope,
+                scopePrefix: scope,
+                expandingModules: new Set([...(context.expandingModules ?? []), definition.node]),
+            }, options);
+            return `${declaration}\n${implementation}`;
         }
         const field = fieldDeclaration(trimmed);
         if (field && context.receiver) {
@@ -261,6 +290,8 @@ const renderClass = (
     }
     const bodyContext: CompileContext = {
         ...context,
+        owner: program,
+        classStart: node.location.start,
         indent: context.indent + 1,
         className,
         classKind,
@@ -285,8 +316,10 @@ const renderClass = (
     if (after.trim()) bodyParts.push(renderClassRaw(after, bodyContext, options));
     const body = bodyParts.filter(Boolean).join('\n');
     if (classKind === 'module') {
+        const scopeName = context.moduleScope ?? '';
         return indentCode([
             `vJass.module('${className}', '${classScope}', ${context.scopePrefix ?? "''"}, function(private, thistype)`,
+            ...scopeConstants(node.body, scopeName).map((line) => spacing + line),
             body,
             'end)',
         ].join('\n'), context.indent, spacing);
@@ -300,6 +333,12 @@ const renderClass = (
         publicExport,
         body,
     ].filter(Boolean).join('\n');
+};
+
+const scopeConstants = (body: string, name: string) => {
+    const referenced = new Set(scanSource(body).filter((token) => token.kind === 'word').map((token) => token.text));
+    return [['SCOPE_PREFIX', '_'], ['SCOPE_PRIVATE', '__']].flatMap(([constant, suffix]) =>
+        referenced.has(constant) ? [`local ${constant} = '${name ? name + suffix : ''}' ---@type string`] : []);
 };
 
 const renderInterface = (node: ContainerNode, context: CompileContext, options: AstCompilerOptions) => {
@@ -468,15 +507,27 @@ const renderNode = (
         const headerLines = [
             `OnInit(${node.kind === 'library' ? `'${metadata.name}', ` : ''}function()`,
             ...requirements,
-            `${spacing}LIBRARY_${metadata.name} = true`,
-            `${spacing}local SCOPE_PREFIX = '${qualifiedPrefix}' ---@type string`,
         ];
+        const libraryFlag = `LIBRARY_${metadata.name}`;
+        if (node.kind === 'library' && options.referencedLibraryFlags?.has(libraryFlag)) {
+            headerLines.push(`${spacing}${libraryFlag} = true`);
+        }
         const body = renderChildren(program, node.children, {
+            ...context,
             indent: context.indent + 1,
-            scopePrefix: 'SCOPE_PREFIX',
+            scopePrefix: `'${qualifiedName}_'`,
+            moduleScope: qualifiedName,
             qualifiedPrefix,
             publicPrefix: `${qualifiedName}_`,
         }, options, node.bodyLocation.end, node.bodyLocation.start);
+        const nestedScopes = node.children.filter(({ kind }) => ['library', 'scope', 'module', 'novjass'].includes(kind));
+        let cursor = node.bodyLocation.start;
+        const ownSource = nestedScopes.map(({ location }) => {
+            const gap = program.source.slice(cursor, location.start);
+            cursor = location.end;
+            return gap;
+        }).concat(program.source.slice(cursor, node.bodyLocation.end)).join('\n');
+        headerLines.push(...scopeConstants(ownSource, qualifiedName).map((line) => spacing + line));
         const initializer = metadata.initializer
             ? `Require('Init vJass ${node.kind === 'library' ? 'Libraries' : 'Scopes'}'); ${metadata.initializer}()`
             : '';
@@ -508,10 +559,32 @@ export const canCompileAst = (program: ProgramNode) => {
     return program.children.every(visit);
 };
 
-export const compileAstProgram = (
-    program: ProgramNode,
-    options: AstCompilerOptions = {},
-): AstCompilerResult => ({
-    code: renderChildren(program, program.children, { indent: 0 }, options),
-    diagnostics: program.diagnostics,
-});
+export const createAstCompiler = (programs: readonly ProgramNode[], options: AstCompilerOptions = {}) => {
+    const publicModules = new Map<string, ModuleDefinition>();
+    const privateModules = new Map<string, ModuleDefinition>();
+    function collect(owner: ProgramNode, nodes: ContainerNode[], prefix = '', scope = '') {
+        for (const node of nodes) {
+            if (node.kind === 'library' || node.kind === 'scope') {
+                const name = prefix + parseContainerHeader(node.header).name;
+                collect(owner, node.children, name + (words(node.header)[0] === 'public' ? '_' : '__'), name);
+            } else if (node.kind === 'module') {
+                const tokens = words(node.header);
+                const index = tokens.indexOf('module');
+                const name = tokens[index + 1];
+                const definition = { program: owner, node, scope };
+                if (tokens.slice(0, index).includes('private')) privateModules.set(`${scope}:${name}`, definition);
+                else publicModules.set(name, definition);
+            }
+        }
+    }
+    for (const owner of programs) collect(owner, owner.children);
+    return (program: ProgramNode): AstCompilerResult => {
+        const diagnostics = [...program.diagnostics];
+        const code = renderChildren(program, program.children, {
+            indent: 0,
+            diagnostics,
+            resolveModule: (name, scope) => privateModules.get(`${scope}:${name}`) ?? publicModules.get(name),
+        }, options);
+        return { code, diagnostics };
+    };
+};

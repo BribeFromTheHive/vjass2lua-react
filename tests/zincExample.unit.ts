@@ -38,7 +38,7 @@ describe('Zinc example benchmark', () => {
         expect(result.code.indexOf('local fog = __jarray(0)')).toBeLessThan(result.code.indexOf('local function onInit()'));
         expect(result.code).toContain('function retrofade.handler()');
         expect(result.code).toContain('if retrofade.CamCheck(x, y) then');
-        expect(result.code).toContain("vJass.implement('RetroTimerModule', SCOPE_PREFIX, retrofade)");
+        expect(result.code).toContain("vJass.implement('RetroTimerModule', 'RetroFade_', retrofade)");
         expect(result.code).toContain("Require('Init vJass Libraries'); onInit()");
         expect(result.code).not.toContain('local thistype');
     });
@@ -77,11 +77,9 @@ describe('Zinc example benchmark', () => {
         expect(() => transcompile(source, {
             spacing: 4,
             config: {
-                autoConvert: false,
-                autoCopy: false,
                 commentDebug: true,
                 deleteComments: false,
-                deleteEmmy: false,
+                includeEmmy: true,
                 shouldDeleteLineBreaks: false,
                 avoidRepeatUntil: false,
                 deleteNatives: true,

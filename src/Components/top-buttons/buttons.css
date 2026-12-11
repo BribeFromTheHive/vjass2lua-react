@@ -27,6 +27,8 @@
     flex: 0 1 auto;
 }
 
+.mobile-menu-toggle { display: none; }
+
 .button-row .btn {
     display: inline-flex;
     box-sizing: border-box;
@@ -66,7 +68,7 @@
     line-height: 1;
 }
 
-.button-row .btn:hover {
+.button-row .btn:enabled:hover {
     border-color: #6d7f9e;
     background: linear-gradient(180deg, #303d54 0%, #222d41 100%);
 }
@@ -76,6 +78,15 @@
     position: relative;
     z-index: 1;
     animation: button-attention 1.8s ease-in-out infinite;
+}
+
+.button-row .btn:disabled {
+    color: #788494;
+    background: #1c232e;
+    border-color: #313b4a;
+    box-shadow: none;
+    animation: none;
+    cursor: not-allowed;
 }
 
 .button-row .btn-recommended {
@@ -114,61 +125,16 @@
     margin-bottom: 0.5rem;
 }
 
-.editor-footer-actions {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex: 0 0 auto;
-}
-
 .editor-footer .status-message {
     flex: 1 1 auto;
     min-width: 0;
     text-align: left;
 }
 
-.mode-indicator {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 0.45rem;
-    border: 0;
-    border-bottom: 1px solid;
-    padding: 0.15rem 0.35rem;
-    background: transparent;
-    color: #aab4c5;
-    cursor: pointer;
-    font: inherit;
-}
-
-.mode-indicator-label {
-    font-size: 0.72rem;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-}
-
-.mode-indicator-value {
-    font-size: 0.9rem;
-    font-weight: 700;
-}
-
-.mode-jass {
-    border-color: #d78b2d;
-    color: #f0b35a;
-}
-
-.mode-lua {
-    border-color: #4f9d83;
-    color: #82d6b7;
-}
-
 .status-message {
     min-height: 1.5rem;
     padding: 0.25rem 0.75rem;
     text-align: center;
-}
-
-.editor-footer .mode-indicator {
-    flex: 0 0 auto;
 }
 
 .status-error { color: #ff8d8d; }
@@ -195,10 +161,6 @@
 }
 
 @media (max-width: 700px) {
-    .editor-footer-actions {
-        gap: 0.4rem;
-    }
-
     .button-row {
         gap: 0.2rem;
     }
@@ -214,6 +176,11 @@
 }
 
 @media (max-width: 520px) {
+    .button-row { position: relative; }
+    .mobile-menu-toggle { display: flex; flex: 0 0 2.45rem; width: 2.45rem; height: 2.45rem; flex-direction: column; justify-content: center; gap: 4px; padding: 0 .58rem; border: 1px solid #3b4658; border-radius: 5px; background: #202a3a; }
+    .mobile-menu-toggle span { display: block; width: 100%; height: 2px; border-radius: 2px; background: #cbd6e8; }
+    .button-group-utility { display: none; position: absolute; z-index: 20; top: calc(100% + .4rem); right: 0; padding: .5rem; border: 1px solid #3b4658; border-radius: 8px; background: #181e28; box-shadow: 0 10px 24px #0008; }
+    .button-group-utility.mobile-menu-open { display: flex; }
     .button-row .btn {
         width: 2.45rem;
         min-width: 2.45rem;
@@ -263,8 +230,50 @@
         line-height: 1;
     }
 
-    .button-row .btn-zinc .action-label-compact,
-    .button-row .btn-copy .action-label-compact {
+    .button-row .btn-zinc .action-label-compact {
         display: none;
     }
 }
+.dependency-modal-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 1rem; background: #0009; }
+.dependency-modal { position: relative; width: min(460px, 100%); padding: 1.5rem; border: 1px solid #555; border-radius: 8px; color: #eee; background: #252526; box-shadow: 0 16px 48px #0008; }
+.dependency-modal h2 { margin: 0 2rem 1rem 0; font-size: 1.2rem; }
+.dependency-modal p { line-height: 1.5; }
+.dependency-modal-close { position: absolute; top: .5rem; right: .6rem; border: 0; color: inherit; background: transparent; font-size: 1.4rem; cursor: pointer; }
+.dependency-modal > button:last-child { padding: .5rem 1rem; }
+.export-dialog {
+    box-sizing: border-box;
+    width: min(460px, calc(100vw - 2rem));
+    max-height: calc(100dvh - 2rem);
+    padding: 1.25rem;
+    color: #eef4ff;
+    background: #1a202b;
+    border: 1px solid #455268;
+    border-radius: 14px;
+    box-shadow: 0 20px 72px #0009;
+}
+.export-dialog::backdrop { background: #080b12b8; }
+.export-dialog header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.export-dialog h2 { margin: 0; font-size: 1.3rem; }
+.export-dialog h2:focus { outline: none; }
+.export-dialog ul { list-style: none; padding: 0; display: grid; gap: .5rem; margin: 1rem 0; }
+.export-dialog li { display: flex; justify-content: space-between; align-items: center; gap: .65rem; padding: .55rem .65rem; border: 1px solid #39465b; border-radius: 8px; background: #222b3a; }
+.export-filename { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+.export-dialog button { min-height: 38px; border-radius: 7px; cursor: pointer; }
+.export-dialog button:focus-visible { outline: 2px solid #b5d5ff; outline-offset: 3px; }
+.export-dialog .export-close { display: grid; place-items: center; flex: 0 0 36px; width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; background: transparent; color: inherit; }
+.export-close-icon { display: block; position: relative; width: 16px; height: 16px; }
+.export-close-icon::before, .export-close-icon::after { content: ''; position: absolute; inset: 7px 1px; border-radius: 1px; background: currentColor; transform: rotate(45deg); }
+.export-close-icon::after { transform: rotate(-45deg); }
+.export-copy, .export-download { display: inline-flex; align-items: center; gap: .55rem; padding: .4rem .7rem; }
+.export-copy { flex-shrink: 0; border: 1px solid #52627c; color: inherit; background: #303e54; }
+.export-copy:hover, .export-dialog .export-close:hover { background: #3a4b64; }
+.export-copy-icon { position: relative; width: 13px; height: 15px; }
+.export-copy-icon::before, .export-copy-icon::after { content: ''; position: absolute; width: 8px; height: 10px; border: 1.5px solid currentColor; border-radius: 2px; }
+.export-copy-icon::before { top: 0; left: 0; }
+.export-copy-icon::after { bottom: 0; right: 0; background: #303e54; }
+.export-dialog footer { display: flex; justify-content: flex-end; }
+.export-download { background: #a9ccff; border: 1px solid transparent; font-weight: 650; color: #101c31; }
+.export-download:hover { background: #c6deff; }
+.export-download-icon { font-size: 1.1rem; line-height: 1; border-bottom: 1px solid currentColor; }
+.export-dialog p { margin: .75rem 0 0; font-size: .9rem; }
+.export-dialog p:empty { display: none; }

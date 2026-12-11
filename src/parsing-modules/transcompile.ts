@@ -1,5 +1,5 @@
 import type { ConfigContextType } from '../ConfigContext.ts';
-import { compileSource } from './compiler.ts';
+import { compileSources } from './compiler.ts';
 import { scanSource } from './syntax/sourceScanner.ts';
 
 const conversionMarker = '--Conversion by vJass2Lua';
@@ -10,23 +10,35 @@ export const isGeneratedLua = (source: string) =>
 export const transcompile = (
     script: string,
     { spacing, config, isConverted, prevText }: ConfigContextType,
+    peers: readonly string[] = [],
 ) => {
-    const result = compileSource(script, {
+    const [result] = transcompileBatch([script], { spacing, config }, peers);
+    if (result.fatalDiagnostics?.length) throw new Error(result.fatalDiagnostics.join('\n'));
+    prevText.current = script;
+    isConverted.current = true;
+    return result.code;
+};
+
+export const transcompileBatch = (
+    scripts: readonly string[],
+    { spacing, config }: Pick<ConfigContextType, 'spacing' | 'config'>,
+    peers: readonly string[] = [],
+) => compileSources(scripts, {
         spacing,
         useAlias: config.useAlias,
         commentDebug: config.commentDebug,
         deleteNatives: config.deleteNatives,
         avoidRepeatUntil: config.avoidRepeatUntil,
+    }, peers).map((result) => result.fatalDiagnostics?.length ? result : {
+        ...result, code: formatOutput(result.code, config),
     });
-    if (result.fatalDiagnostics?.length) {
-        throw new Error(result.fatalDiagnostics.join('\n'));
-    }
 
-    let output = result.code;
-    if (config.deleteComments || config.deleteEmmy) {
+const formatOutput = (code: string, config: ConfigContextType['config']) => {
+    let output = code;
+    if (config.deleteComments || config.includeEmmy === false) {
         output = scanSource(output, 'lua').filter((token) => {
             if (token.kind !== 'comment') return false;
-            return token.text.startsWith('---@') ? config.deleteEmmy : config.deleteComments;
+            return token.text.startsWith('---@') ? config.includeEmmy === false : config.deleteComments;
         }).reduceRight((code, { start, end }) => {
             while (code[start - 1] === ' ' || code[start - 1] === '\t') start--;
             return code.slice(0, start) + code.slice(end);
@@ -36,10 +48,5 @@ export const transcompile = (
         output = output.split('\n').filter((line) => line.trim()).join('\n');
     }
     output += '\n' + conversionMarker;
-    if (config.autoCopy && typeof navigator !== 'undefined' && navigator.clipboard) {
-        navigator.clipboard.writeText(output).catch(console.error);
-    }
-    prevText.current = script;
-    isConverted.current = true;
     return output;
 };

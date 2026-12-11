@@ -2,9 +2,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    flex: 0 0 1.8rem;
-    width: 1.8rem;
-    height: 1.8rem;
+    flex: 0 0 auto;
+    width: 2.45rem;
+    height: 2.45rem;
     padding: 0;
     border: 1px solid #3b4658;
     border-radius: 5px;
@@ -23,13 +23,15 @@
 }
 
 .config-icon {
-    font-size: 14px;
+    font-size: 18px;
     font-family: sans-serif;
 }
 
 .config-modal-backdrop {
     position: fixed;
     inset: 0;
+    height: 100dvh;
+    box-sizing: border-box;
     z-index: 100;
     display: grid;
     place-items: center;
@@ -40,7 +42,7 @@
 
 .config-modal {
     width: min(440px, 100%);
-    max-height: min(600px, calc(100vh - 2rem));
+    max-height: min(600px, calc(100dvh - 2rem));
     overflow-y: auto;
     box-sizing: border-box;
     padding: 1.1rem;
@@ -133,6 +135,10 @@
     box-shadow: 0 0 0 3px rgb(130 214 183 / 20%);
 }
 
+.form-check-suboption { margin-left: 1.65rem; }
+.form-check-input:disabled { opacity: .42; cursor: not-allowed; }
+.form-check:has(.form-check-input:disabled) .option-label { opacity: .5; }
+
 .form-check-input:checked {
     background-color: #4caf50;
     border-color: #4caf50;
@@ -169,17 +175,4 @@
     background: #222b3b;
     border: 1px solid #46536a;
     border-radius: 5px;
-}
-
-@media (max-width: 700px) {
-    .config-modal-backdrop {
-        align-items: end;
-        padding: 0;
-    }
-
-    .config-modal {
-        width: 100%;
-        max-height: calc(100vh - 1rem);
-        border-radius: 12px 12px 0 0;
-    }
 }

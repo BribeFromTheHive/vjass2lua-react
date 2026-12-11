@@ -1,0 +1,50 @@
+.editor-tab-group .editor-tab-group-label {
+    flex-shrink: 0;
+    align-self: stretch;
+    padding: 0 .45rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: #aab4c5;
+    font-size: .75rem;
+}
+
+.editor-tab-group-label:hover { background: #2b323e; color: #eef4ff; }
+
+.editor-tab-menu {
+    position: fixed;
+    z-index: 1100;
+    min-width: min(220px, calc(100vw - 16px));
+    max-width: min(360px, calc(100vw - 16px));
+    padding: .3rem;
+    border: 1px solid #455268;
+    border-radius: 8px;
+    color: #eef4ff;
+    background: #1a202b;
+    box-shadow: 0 8px 26px #0008;
+}
+
+.editor-tab-menu button {
+    display: block;
+    width: 100%;
+    padding: .5rem .65rem;
+    border: 0;
+    border-radius: 4px;
+    color: inherit;
+    background: transparent;
+    text-align: left;
+    font-size: .875rem;
+    overflow-wrap: anywhere;
+}
+
+.editor-tab-menu button:hover,
+.editor-tab-menu button:focus-visible { color: #fff; background: #334865; outline: none; }
+.editor-tab-menu button:last-child { border-top: 1px solid #455268; }
+
+.rename-tab-dialog label { display: block; margin-top: .9rem; }
+.rename-tab-field { display: flex; align-items: center; margin: .35rem 0 1rem; border: 1px solid #52627c; border-radius: 6px; background: #222b3a; }
+.rename-tab-field:focus-within { outline: 2px solid #b5d5ff; outline-offset: 2px; }
+.rename-tab-field input { flex: 1; min-width: 0; padding: .55rem .65rem; border: 0; background: transparent; color: inherit; outline: 0; font: inherit; }
+.rename-tab-field span { padding: .55rem .65rem; border-left: 1px solid #52627c; color: #b6c4d9; }
+.rename-tab-dialog footer { gap: .5rem; }
+.rename-tab-dialog button:disabled { opacity: .5; cursor: not-allowed; }

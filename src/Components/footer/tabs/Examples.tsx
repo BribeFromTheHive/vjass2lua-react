@@ -7,14 +7,15 @@ const Examples = () => {
     const context = useContext(ConfigContext);
     return (
         <div className="example-actions">
-            {examples.map(({ name, source }) => (
+            {examples.map((example) => (
                 <button
-                    key={name}
+                    key={example.name}
                     type="button"
                     className="btn btn-primary"
-                    onClick={() => convertEditorSource(context, source, name)}
+                    onClick={() => convertEditorSource(context, example.source,
+                        'dependencies' in example ? example.dependencies : [])}
                 >
-                    {name}
+                    {example.name}
                 </button>
             ))}
         </div>

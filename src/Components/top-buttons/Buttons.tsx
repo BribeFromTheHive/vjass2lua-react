@@ -1,31 +1,33 @@
-import { useContext } from 'react';
+import { useContext, useMemo, useRef, useState } from 'react';
 import { ConfigContext } from '../../ConfigContext.ts';
 import { convertEditorSource } from '../convertEditorSource.ts';
+import ExportLuaDialog from '../ExportLuaDialog.tsx';
+import Config from '../configurables/config.tsx';
+import { detectSourceKind } from '../../parsing-modules/sourceKind.ts';
 import './buttons.css';
 
 const TopButtonsComponent = () => {
     const context = useContext(ConfigContext);
+    const [showExport, setShowExport] = useState(false);
+    const [showMobileMenu, setShowMobileMenu] = useState(false);
+    const shareButton = useRef<HTMLButtonElement>(null);
+    const { missingDependencies, setMissingDependencies } = context;
     const {
-        prevText,
-        isConverted,
         codeInput,
         setCodeInput,
         setSourceLanguage,
-        sourceLanguage,
-        needsConversion,
         setNeedsConversion,
-        setStatus,
     } = context;
 
-    const copy = async () => {
-        try {
-            await navigator.clipboard.writeText(codeInput);
-            setStatus({ kind: 'success', message: 'Copied to clipboard.' });
-        } catch (error) {
-            console.error(error);
-            setStatus({ kind: 'error', message: 'Clipboard access was denied.' });
-        }
-    };
+    const active = context.tabs.find((tab) => tab.id === context.activeTabId);
+    const activeKind = useMemo(() => active?.sourceTabId ? 'lua' : detectSourceKind(codeInput), [active?.sourceTabId, codeInput]);
+    const output = context.tabs.filter((tab) => tab.sourceTabId);
+    const activeLua = context.tabs.find((tab) => tab.id === context.activeLuaTabId && tab.language === 'lua');
+    const canShare = Boolean(activeLua?.source.trim());
+    const sourceTabs = context.tabs.filter((tab) => tab.language === 'jass' && tab.source.trim());
+    const hasUnconvertedSources = sourceTabs.some((tab) =>
+        context.tabs.find((outputTab) => outputTab.sourceTabId === tab.id && outputTab.name === tab.name)?.sourceSnapshot?.replace(/\r\n?/gu, '\n') !== tab.source.replace(/\r\n?/gu, '\n'));
+    const canConvert = activeKind !== 'lua' && hasUnconvertedSources;
 
     const controls = [
         {
@@ -36,18 +38,11 @@ const TopButtonsComponent = () => {
             clickHandler: () => convertEditorSource(context),
         },
         {
-            text: 'Revert to vJass',
-            icon: '\u21b6',
-            compactLabel: 'vJass',
-            title: 'Undo the last conversion and restore vJASS',
-            clickHandler: () => {
-                if (isConverted.current && prevText.current !== codeInput) {
-                    isConverted.current = false;
-                    setCodeInput(prevText.current);
-                    setSourceLanguage('jass');
-                    setNeedsConversion(false);
-                }
-            },
+            text: 'Share',
+            icon: '\u2197',
+            compactLabel: 'Share',
+            title: 'Copy or download generated Lua',
+            clickHandler: () => setShowExport(true),
         },
         {
             text: 'Add {zinc} wrapper',
@@ -61,16 +56,10 @@ const TopButtonsComponent = () => {
                 setNeedsConversion(true);
             },
         },
-        {
-            text: 'Copy to Clipboard',
-            icon: '\u29c9',
-            compactLabel: '',
-            title: 'Copy the current source to the clipboard',
-            clickHandler: copy,
-        },
     ] as const;
 
     return (
+        <>
         <div className="button-container">
             <div className="button-row" role="toolbar" aria-label="Source actions">
                 <div className="button-group button-group-primary">
@@ -80,11 +69,12 @@ const TopButtonsComponent = () => {
                             type="button"
                             aria-label={control.text}
                             title={control.title}
+                            ref={control.text === 'Share' ? shareButton : undefined}
+                            aria-haspopup={control.text === 'Share' ? 'dialog' : undefined}
+                            disabled={control.text === 'Share' ? !canShare : !canConvert}
                             className={`btn btn-primary ${
-                            control.text === 'Convert to Lua' && needsConversion
+                            (control.text === 'Share' ? canShare : canConvert && activeKind === 'jass')
                                 ? 'btn-recommended'
-                                : control.text === 'Revert to vJass' && sourceLanguage === 'lua'
-                                ? 'btn-regress'
                                 : ''
                             }`}
                             onClick={control.clickHandler}
@@ -95,18 +85,19 @@ const TopButtonsComponent = () => {
                         </button>
                     ))}
                 </div>
-                <div className="button-group button-group-utility">
+                <button type="button" className="mobile-menu-toggle" aria-label="Open actions menu"
+                    aria-expanded={showMobileMenu} onClick={() => setShowMobileMenu((open) => !open)}>
+                    <span /><span /><span />
+                </button>
+                <div className={'button-group button-group-utility' + (showMobileMenu ? ' mobile-menu-open' : '')}>
                     {controls.slice(2).map((control) => (
                         <button
                             key={control.text}
                             type="button"
                             aria-label={control.text}
                             title={control.title}
-                            className={`btn btn-primary ${
-                                control.text === 'Add {zinc} wrapper'
-                                    ? 'btn-zinc'
-                                    : control.text === 'Copy to Clipboard' ? 'btn-copy' : ''
-                            }`}
+                            disabled={activeKind === 'lua'}
+                            className="btn btn-primary btn-zinc"
                             onClick={control.clickHandler}
                         >
                             <span
@@ -120,9 +111,25 @@ const TopButtonsComponent = () => {
                             <span className="action-label-compact" aria-hidden="true">{control.compactLabel}</span>
                         </button>
                     ))}
+                    <Config />
                 </div>
             </div>
         </div>
+        {showExport && canShare && <ExportLuaDialog tabs={output} onClose={() => {
+            setShowExport(false);
+            shareButton.current?.focus();
+        }} />}
+        {missingDependencies.length > 0 && <div className="dependency-modal-backdrop" role="presentation">
+            <section className="dependency-modal" role="dialog" aria-modal="true" aria-labelledby="dependency-title">
+                <button type="button" className="dependency-modal-close" aria-label="Close" onClick={() => setMissingDependencies([])}>x</button>
+                <h2 id="dependency-title">Required library missing</h2>
+                <p>Conversion was stopped because these required libraries are not open in a source tab:</p>
+                <ul>{missingDependencies.map((name) => <li key={name}>{name}</li>)}</ul>
+                <p>Add each dependency in a new tab, then convert again.</p>
+                <button type="button" onClick={() => setMissingDependencies([])}>OK</button>
+            </section>
+        </div>}
+        </>
     );
 };
 

@@ -112,7 +112,6 @@ export const parseProgram = (source: string): ProgramNode => {
     };
 
     for (const token of tokens) {
-        const lineWords = firstWordsOnLine(source, token);
         const startsAtLine = token.start === lineStart(source, token.start) ||
             source.slice(lineStart(source, token.start), token.start).trim() === '';
         if (!startsAtLine) continue;
@@ -134,8 +133,12 @@ export const parseProgram = (source: string): ProgramNode => {
             closeNode(closingKind, token);
             continue;
         }
+        const lineWords = firstWordsOnLine(source, token);
         const kind = kindForStart(lineWords);
         if (kind) {
+            // Interface method entries are signatures (often with `defaults`), not
+            // method bodies. They have no endmethod token in vJASS.
+            if (kind === 'method' && stack.at(-1)?.node.kind === 'interface') continue;
             const isFunctionInterface = kind === 'interface' && lineWords.some((item) => item.text === 'function') && lineWords.some((item) => item.text === 'interface');
             if (isFunctionInterface) {
                 append(makeNode(kind, source, lineStart(source, token.start), lineEnd(source, token.start)));

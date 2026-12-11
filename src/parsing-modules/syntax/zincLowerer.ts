@@ -406,7 +406,9 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
                     emit(`exitwhen not (${condition})`);
                     stack.push('while');
                 } else {
-                    emit(`if ${condition} then`);
+                    const libraryStatic = words[0] === 'static' && scanSource(condition)
+                        .some(({ kind, text }) => kind === 'word' && text.startsWith('LIBRARY_'));
+                    emit(`${libraryStatic ? 'static ' : ''}if ${condition} then`);
                     stack.push('if');
                 }
                 indent++;

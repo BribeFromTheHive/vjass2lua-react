@@ -16,7 +16,7 @@ it.each(examples)('converts the full $name example to parseable Lua', ({ source 
     }
     const output = transcompile(source, {
         spacing: 4,
-        config: { ...configModel, autoCopy: false },
+        config: { ...configModel },
         isConverted: { current: false },
         prevText: { current: '' },
     } as never);

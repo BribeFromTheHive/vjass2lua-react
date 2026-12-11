@@ -13,6 +13,7 @@
   display: block;
   width: 100%;
   position: relative;
+  min-height: 480px;
 }
 
 .editor-shell {
@@ -20,7 +21,31 @@
     min-width: 0;
     width: auto;
     height: 400px;
+    min-height: 400px;
 }
+
+.editor-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .75rem; min-height: 480px; }
+.editor-pane { display: flex; flex-direction: column; min-width: 0; min-height: 480px; overflow: hidden; border: 1px solid #343943; border-radius: 7px; background: #1e1e1e; }
+.editor-pane-heading { display: flex; flex: 0 0 auto; align-items: center; min-height: 38px; padding: 0 .75rem; background: #202a3a; border-bottom: 1px solid #39465b; }
+.source-mode-label { display: inline-flex; align-items: center; gap: .5rem; color: #b7d3ff; font-size: .82rem; font-weight: 650; letter-spacing: .025em; }
+.source-mode-lua { color: #9de2c7; }
+.source-mode-dot { width: .5rem; height: .5rem; border-radius: 50%; background: #78aaff; box-shadow: 0 0 8px #78aaff99; }
+.source-mode-lua .source-mode-dot { background: #62c79d; box-shadow: 0 0 8px #62c79d99; }
+.editor-tab-groups { display: flex; flex: 0 0 44px; box-sizing: border-box; min-width: 0; background: #181818; border-bottom: 1px solid #333; }
+.editor-tab-group { display: flex; align-items: stretch; flex: 1 1 0; min-width: 0; }
+.editor-tab-group + .editor-tab-group { border-left: 1px solid #555; }
+.editor-tab-group-label { align-self: center; padding: 0 .45rem; color: #aab4c5; font-size: .75rem; }
+.editor-tabs { display: flex; align-items: stretch; min-width: 0; min-height: 38px; overflow-x: auto; }
+.editor-tab { display: flex; align-items: center; border-right: 1px solid #303030; background: #202020; }
+.editor-tab.active { background: #1e1e1e; box-shadow: inset 0 1px #007acc; }
+.editor-tab button, .editor-tab-add { border: 0; color: #ccc; background: transparent; padding: 8px 10px; cursor: pointer; white-space: nowrap; }
+.editor-tab button:hover, .editor-tab-add:hover { background: #333; color: white; }
+.editor-tab .editor-tab-close { padding: 4px 8px; font-size: 17px; }
+.editor-tab-add { font-size: 20px; }
+.editor-shell { flex: 1 0 400px; min-height: 400px; position: relative; height: auto; }
+.editor-pane .editor-tab-groups { flex: 0 0 auto; }
+
+.editor-mount { position: absolute; inset: 0; }
 
 .editor-shell .monaco-editor {
     width: 100% !important;
@@ -28,6 +53,9 @@
 
 @media (max-width: 700px) {
     #root { padding: 0.5rem; }
+    .editor-workspace { grid-template-columns: minmax(0, 1fr); }
+    .editor-pane { min-height: 340px; }
+    .editor-shell { min-height: 300px; }
 }
 
 @media (min-width: 1120px) {
@@ -80,22 +108,19 @@
         display: grid;
         height: calc(100dvh - 1rem);
         grid-template-areas: "header" "editor" "status" "footer";
-        grid-template-rows: auto minmax(0, 7fr) auto minmax(0, 3fr);
+        grid-template-rows: auto minmax(480px, 7fr) auto minmax(0, 3fr);
     }
 
     .app-header { grid-area: header; }
     .editor-area { grid-area: editor; }
     .editor-footer { grid-area: status; }
 
-    .editor-area,
-    .editor-shell,
     .footer {
         min-height: 0;
     }
 
-    .editor-shell {
-        height: 100%;
-    }
+    .editor-workspace { height: 100%; min-height: 0; }
+    .editor-pane { min-height: 0; }
 
     .footer .tab-panel {
         flex: 1;
