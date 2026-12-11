@@ -86,6 +86,11 @@ const Config = () => {
                             </label>
                             {configOptionKeys.map((key) => {
                                 const option = configOptions[key] as { label: string; description?: string };
+                                const label = config.deleteComments && key === 'commentDebug'
+                                    ? 'Delete debug lines'
+                                    : config.deleteComments && key === 'deleteNatives'
+                                        ? 'Delete native declarations'
+                                        : option.label;
                                 return <div className={'form-check' + (key === 'useAlias' ? ' form-check-suboption' : '')} key={key}>
                                     <label className="form-check-main">
                                         <input
@@ -99,7 +104,7 @@ const Config = () => {
                                             }))}
                                         />
                                         <span className="form-check-label option-label">
-                                            {option.label}
+                                            {label}
                                         </span>
                                     </label>
                                     {option.description && <span className="option-help-wrap"

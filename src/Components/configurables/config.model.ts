@@ -8,6 +8,10 @@ export const configOptions = {
         defaultValue: false,
     },
     includeEmmy: { label: 'Include Emmy annotations', defaultValue: true },
+    useAlias: {
+        label: 'Use @type one-liner instead of @param/@return',
+        defaultValue: true,
+    },
     shouldDeleteLineBreaks: {
         label: 'Delete extra linebreaks',
         defaultValue: false,
@@ -31,8 +35,9 @@ export const configOptions = {
         description: 'Keeps the original spacing before assignment operators in globals, locals, and struct fields so aligned values remain aligned in Lua.',
         defaultValue: false,
     },
-    useAlias: {
-        label: 'Use @type one-liner instead of @param/@return',
+    includeWatermark: {
+        label: 'Include conversion watermark',
+        description: 'Adds a final comment identifying generated Lua as converted by vJass2Lua.',
         defaultValue: true,
     },
 } as const;

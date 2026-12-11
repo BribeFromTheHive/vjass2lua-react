@@ -419,8 +419,14 @@ test('centers Settings on mobile and returns focus to the toolbar', async ({ pag
     }
     await expect(page.getByRole('combobox', { name: 'Spacing:' })).toBeVisible();
     await expect(page.getByRole('checkbox', { name: 'Include Emmy annotations' })).toBeChecked();
+    await expect(page.getByRole('checkbox', { name: 'Include conversion watermark' })).toBeChecked();
     await expect(page.getByRole('checkbox', { name: 'Export public APIs' })).toBeChecked();
     await expect(page.getByRole('checkbox', { name: 'Preserve assignment alignment' })).not.toBeChecked();
+    const emmy = page.getByRole('checkbox', { name: 'Include Emmy annotations' });
+    const typeAnnotation = page.getByRole('checkbox', { name: 'Use @type one-liner instead of @param/@return' });
+    const [emmyBox, typeBox] = await Promise.all([emmy.boundingBox(), typeAnnotation.boundingBox()]);
+    expect(typeBox!.y).toBeGreaterThan(emmyBox!.y);
+    expect(typeBox!.x).toBeGreaterThan(emmyBox!.x);
     const publicApiHelp = page.getByRole('button', { name: 'More information about Export public APIs' });
     await expect(publicApiHelp).toBeVisible();
     await publicApiHelp.dispatchEvent('click');
@@ -429,10 +435,16 @@ test('centers Settings on mobile and returns focus to the toolbar', async ({ pag
     const alignmentHelp = page.getByRole('button', { name: 'More information about Preserve assignment alignment' });
     await alignmentHelp.dispatchEvent('click');
     await expect(page.getByRole('tooltip')).toContainText('assignment operators');
-    const typeAnnotation = page.getByRole('checkbox', { name: 'Use @type one-liner instead of @param/@return' });
     await expect(typeAnnotation).toBeChecked();
-    await page.getByRole('checkbox', { name: 'Include Emmy annotations' }).uncheck();
+    await emmy.uncheck();
     await expect(typeAnnotation).toBeDisabled();
+    const deleteComments = page.getByRole('checkbox', { name: 'Delete comments' });
+    await deleteComments.check();
+    await expect(page.getByRole('checkbox', { name: 'Delete debug lines' })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'Delete native declarations' })).toBeVisible();
+    await deleteComments.uncheck();
+    await expect(page.getByRole('checkbox', { name: 'Comment-out debug lines' })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'Comment-out native declarations' })).toBeVisible();
     await expect(page.getByText('Convert on paste')).toHaveCount(0);
     await expect(page.getByText('Copy on convert')).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Spacing:' }).selectOption('8');

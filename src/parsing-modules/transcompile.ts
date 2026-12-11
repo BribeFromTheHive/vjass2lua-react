@@ -49,6 +49,6 @@ const formatOutput = (code: string, config: ConfigContextType['config']) => {
     if (config.shouldDeleteLineBreaks) {
         output = output.split('\n').filter((line) => line.trim()).join('\n');
     }
-    output += '\n' + conversionMarker;
+    if (config.includeWatermark !== false) output += '\n' + conversionMarker;
     return output;
 };
