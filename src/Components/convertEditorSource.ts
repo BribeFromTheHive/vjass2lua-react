@@ -4,7 +4,18 @@ import { diagnosticLines } from '../parsing-modules/diagnostics.ts';
 import { detectResourceName, findMissingDependencies } from '../parsing-modules/dependencies.ts';
 import type { ConfigContextType, EditorTab } from '../ConfigContext.ts';
 
-export const convertEditorSource = (context: ConfigContextType, source?: string, dependencies?: readonly string[]) => {
+export interface ConversionOptions {
+    automatic?: boolean;
+    pasteSession?: boolean;
+    copy?: boolean;
+}
+
+export const convertEditorSource = (
+    context: ConfigContextType,
+    source?: string,
+    dependencies?: readonly string[],
+    options: ConversionOptions = {},
+) => {
     const active = context.tabs.find((tab) => tab.id === context.activeTabId);
     const exampleIds = dependencies ? new Set<string>() : undefined;
     const target = exampleIds && (active?.sourceTabId || active?.source.trim()) ? undefined : active;
@@ -86,15 +97,22 @@ export const convertEditorSource = (context: ConfigContextType, source?: string,
             ? 'Converted to Lua.'
             : `Converted ${list} to Lua.`;
         const outputs = new Map(valid.map((tab) => {
-            const existing = tabs.find((output) => output.sourceTabId === tab.id && output.name === tab.name);
+            const mappedId = context.findAutoOutputId(tab.id);
+            const existing = options.pasteSession ? undefined
+                : tabs.find((output) => output.id === mappedId) ??
+                    tabs.find((output) => output.sourceTabId === tab.id && output.name === tab.name);
             const result = byId.get(tab.id);
             if (!result) throw new Error(`No conversion result was produced for ${tab.name}.`);
+            const id = options.automatic
+                ? context.getAutoOutputId(tab.id, existing?.id)
+                : existing?.id ?? `${tab.id}-lua-${encodeURIComponent(tab.name)}`;
             return [tab.id, {
-                id: existing?.id ?? `${tab.id}-lua-${encodeURIComponent(tab.name)}`,
+                id,
                 name: tab.name,
                 source: result.code,
                 sourceTabId: tab.id,
                 sourceSnapshot: tab.source,
+                autoManaged: options.automatic || existing?.autoManaged,
                 language: 'lua' as const,
             }] as const;
         }));
@@ -114,6 +132,14 @@ export const convertEditorSource = (context: ConfigContextType, source?: string,
             kind: 'info',
             message: `${message} Optional libraries not included: ${skippedOptional.join(', ')}.`,
         } : { kind: 'success', message });
+        if (options.copy) {
+            const activeOutput = outputs.get(selectedId);
+            if (activeOutput && typeof navigator !== 'undefined' && navigator.clipboard) {
+                navigator.clipboard.writeText(activeOutput.source).catch(() => {
+                    context.setStatus({ kind: 'error', message: 'Clipboard access was denied.' });
+                });
+            }
+        }
     } catch (error) {
         const message = error instanceof Error ? error.message : 'Conversion failed.';
         context.setStatus({ kind: 'error', message, lines: diagnosticLines([message]) });

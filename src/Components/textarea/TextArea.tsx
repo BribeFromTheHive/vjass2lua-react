@@ -18,6 +18,7 @@ function EditorPane({ language, tab }: { language: EditorTab['language']; tab?: 
     const currentContext = useRef(context);
     currentContext.current = context;
     const editorRef = useRef<import('monaco-editor').editor.IStandaloneCodeEditor | null>(null);
+    const conversionTimer = useRef<number>();
     const editorLanguage = language === 'lua' ? 'lua' : 'jass';
     const content = language === 'lua' ? tab?.source ?? '' : context.codeInput;
     useEffect(() => {
@@ -27,6 +28,7 @@ function EditorPane({ language, tab }: { language: EditorTab['language']; tab?: 
             editorRef.current.focus();
         }
     }, [context.focusLine, language]);
+    useEffect(() => () => window.clearTimeout(conversionTimer.current), []);
     return <section className={'editor-pane editor-pane-' + language} aria-label={language === 'lua' ? 'Lua editor' : 'vJASS editor'}>
         <div className="editor-pane-heading">
             <div className={'source-mode-label source-mode-' + language}>
@@ -59,7 +61,8 @@ function EditorPane({ language, tab }: { language: EditorTab['language']; tab?: 
                             }));
                         };
                         updateDiagnostics(editor.getValue());
-                        editor.onDidChangeModelContent(() => {
+                        editor.onDidChangeModelContent((change) => {
+                            if (change.isFlush) return;
                             const source = editor.getValue(); updateDiagnostics(source);
                             const ctx = currentContext.current;
                             if (language === 'jass' && source !== ctx.codeInput) {
@@ -68,6 +71,15 @@ function EditorPane({ language, tab }: { language: EditorTab['language']; tab?: 
                                 const output = ctx.tabs.find((item) => item.sourceTabId === activeTab?.id && item.name === activeTab?.name);
                                 ctx.setNeedsConversion(Boolean(source.trim()) && !isGeneratedLua(source) &&
                                     output?.sourceSnapshot?.replace(/\r\n?/gu, '\n') !== source.replace(/\r\n?/gu, '\n') && ctx.sourceLanguage === 'jass');
+                                window.clearTimeout(conversionTimer.current);
+                                if (ctx.conversionMode === 'automatic' && source.trim() && !isGeneratedLua(source)) {
+                                    conversionTimer.current = window.setTimeout(() => {
+                                        const latest = currentContext.current;
+                                        if (latest.conversionMode === 'automatic') {
+                                            convertEditorSource(latest, undefined, undefined, { automatic: true });
+                                        }
+                                    }, 600);
+                                }
                             }
                         });
                         if (language === 'jass') editor.onDidPaste(() => {
@@ -78,7 +90,16 @@ function EditorPane({ language, tab }: { language: EditorTab['language']; tab?: 
                                 ctx.setStatus({ kind: 'info', message: 'Pasted Lua.' }); return;
                             }
                             ctx.setSourceLanguage('jass'); updateDiagnostics(pasted);
-                            if (pasted.trim()) convertEditorSource(ctx, pasted);
+                            if (!pasted.trim()) return;
+                            ctx.beginAutoOutputSession(ctx.activeTabId);
+                            if (ctx.conversionMode === 'paste' || ctx.conversionMode === 'paste-copy') {
+                                window.clearTimeout(conversionTimer.current);
+                                convertEditorSource(ctx, pasted, undefined, {
+                                    automatic: true,
+                                    pasteSession: true,
+                                    copy: ctx.conversionMode === 'paste-copy',
+                                });
+                            }
                         });
                     }} />
             </div>

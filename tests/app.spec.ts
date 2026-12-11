@@ -16,6 +16,12 @@ const replaceEditorText = async (page: Page, text: string) => {
     await page.keyboard.insertText(text);
 };
 
+const convertNow = async (page: Page) => {
+    const mode = page.getByRole('combobox', { name: 'Conversion mode' });
+    if (await mode.inputValue() === 'manual') await page.getByRole('button', { name: 'Convert now' }).click();
+    else await mode.selectOption('manual');
+};
+
 test.beforeEach(async ({ page }) => {
     await page.goto('/');
     await expect(editor(page)).toBeVisible();
@@ -32,7 +38,7 @@ for (const [name, resource, optional] of [
         await expect(page.getByRole('status')).toHaveText(`Converted ${resource} to Lua.${optional}`);
         await expect(page.getByTestId('jass-editor')).toHaveAttribute('data-language', 'jass');
         await expect(page.getByTestId('lua-editor').locator('.monaco-editor')).toBeVisible();
-        const convert = page.getByRole('button', { name: 'Convert to Lua' });
+        const convert = page.getByRole('combobox', { name: 'Conversion mode' });
         await expect(convert).not.toHaveClass(/btn-recommended/);
         await page.getByRole('tab', { name: resource + '.j', exact: true }).click();
         await expect(page.getByTestId('jass-editor')).toHaveAttribute('data-language', 'jass');
@@ -69,7 +75,7 @@ test('renames vJASS files and opens file and group context menus', async ({ page
     await expect(rename).toBeHidden();
     await expect(page.getByRole('tab', { name: 'Utility.j', exact: true })).toBeVisible();
     await replaceEditorText(page, source.replace('Foo', 'Utilities'));
-    await page.getByRole('button', { name: 'Convert to Lua' }).click();
+    await convertNow(page);
     const output = page.getByRole('tab', { name: 'Utility.lua', exact: true });
     await expect(output).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('tab', { name: 'Utility.j', exact: true }).click();
@@ -126,23 +132,23 @@ test('converts Custom Projectiles with Vector and exports each file or the full 
     await exportDialog.getByRole('button', { name: 'Copy Vector.lua to clipboard' }).press('Escape');
     await expect(exportDialog).toBeHidden();
     await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeFocused();
-    const convert = page.getByRole('button', { name: 'Convert to Lua' });
+    const convert = page.getByRole('combobox', { name: 'Conversion mode' });
     await expect(convert).not.toHaveClass(/btn-recommended/);
     await page.getByRole('tab', { name: 'Projectile.j', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeEnabled();
-    await expect(convert).toBeDisabled();
+    await expect(convert).not.toHaveClass(/btn-recommended/);
     await expect(page.getByTestId('jass-editor')).toHaveAttribute('data-language', 'jass');
     await expect(page.getByTestId('jass-editor')).toHaveAttribute('data-language', 'jass');
 });
 
 test('keeps editable JASS and read-only Lua in separate models and exports one file', async ({ page }) => {
     await replaceEditorText(page, source);
-    const convert = page.getByRole('button', { name: 'Convert to Lua' });
+    const convert = page.getByRole('combobox', { name: 'Conversion mode' });
     await expect(convert).toHaveClass(/btn-recommended/);
-    await convert.click();
+    await convertNow(page);
     await expect(page.getByRole('tab', { name: 'Untitled 1.lua' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('lua-editor').locator('.view-lines')).toContainText('function Foo()');
-    await expect(convert).toBeDisabled();
+    await expect(convert).not.toHaveClass(/btn-recommended/);
     await editor(page).focus();
     await page.keyboard.press('Control+A');
     await page.keyboard.press('Backspace');
@@ -162,23 +168,65 @@ test('keeps editable JASS and read-only Lua in separate models and exports one f
     await expect(page.getByTestId('jass-editor').locator('.view-lines')).toContainText('function Bar takes nothing returns nothing');
     await expect(convert).toHaveClass(/btn-recommended/);
     await replaceEditorText(page, source.replace('Foo', 'Bar'));
-    await convert.click();
+    await convertNow(page);
     await expect(page.getByTestId('lua-editor').locator('.view-lines')).toContainText('function Bar()');
     await expect(page.getByRole('tab', { name: 'Untitled 1.lua', exact: true })).toHaveCount(1);
 });
 
+test('automatically debounces edits and reuses the Lua file while the library name changes', async ({ page }) => {
+    const outputs = page.getByRole('tablist', { name: 'Lua' });
+    const library = (name: string, value: number) => `library ${name}\nfunction ReadValue takes nothing returns integer\n    return ${value}\nendfunction\nendlibrary`;
+    const mode = page.getByRole('combobox', { name: 'Conversion mode' });
+    await expect(mode).toHaveValue('automatic');
+    await replaceEditorText(page, library('Alpha', 1));
+    const first = outputs.getByRole('tab', { name: 'Alpha.lua', exact: true });
+    await expect(first).toHaveAttribute('aria-selected', 'true');
+    const firstTabId = await first.evaluate((element) => element.parentElement?.getAttribute('data-tab-id'));
+    expect(firstTabId).toBeTruthy();
+    await replaceEditorText(page, library('Beta', 2));
+    const renamed = outputs.getByRole('tab', { name: 'Beta.lua', exact: true });
+    await expect(renamed).toHaveAttribute('aria-selected', 'true');
+    await expect(outputs.getByRole('tab')).toHaveCount(1);
+    expect(await renamed.evaluate((element) => element.parentElement?.getAttribute('data-tab-id'))).toBe(firstTabId);
+    await expect(page.getByTestId('lua-editor').locator('.view-lines')).toContainText('return 2');
+});
+
+test('manual mode converts when selected and exposes Convert now after later edits', async ({ page }) => {
+    const mode = page.getByRole('combobox', { name: 'Conversion mode' });
+    const resource = (value: number) => `library ManualTest\nfunction ReadValue takes nothing returns integer\n    return ${value}\nendfunction\nendlibrary`;
+    await replaceEditorText(page, resource(10));
+    await mode.selectOption('manual');
+    await expect(page.getByRole('tab', { name: 'ManualTest.lua', exact: true })).toBeVisible();
+    await replaceEditorText(page, resource(20));
+    await expect(page.getByRole('button', { name: 'Convert now' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Convert now' }).click();
+    await expect(page.getByTestId('lua-editor').locator('.view-lines')).toContainText('return 20');
+    await expect(page.getByRole('tablist', { name: 'Lua' }).getByRole('tab')).toHaveCount(1);
+});
+
+test('paste conversion modes include an option to copy Lua on paste', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.getByRole('combobox', { name: 'Conversion mode' }).selectOption('paste-copy');
+    const text = 'library PastedLibrary\nfunction Value takes nothing returns integer\n    return 7\nendfunction\nendlibrary';
+    await page.evaluate((sourceText) => navigator.clipboard.writeText(sourceText), text);
+    await editor(page).focus();
+    await page.keyboard.press('Control+V');
+    await expect(page.getByRole('tab', { name: 'PastedLibrary.lua', exact: true })).toBeVisible();
+    await expect.poll(async () => page.evaluate(() => navigator.clipboard.readText())).toContain('return 7');
+});
+
 test('preserves differently named Lua outputs and updates a matching filename', async ({ page }) => {
-    const convert = page.getByRole('button', { name: 'Convert to Lua' });
+    const convert = page.getByRole('combobox', { name: 'Conversion mode' });
     const resource = (name: string, value: number) => `library ${name}
 function ReadValue takes nothing returns integer
     return ${value}
 endfunction
 endlibrary`;
     await replaceEditorText(page, resource('First', 101));
-    await convert.click();
+    await convertNow(page);
     await page.getByRole('tab', { name: 'First.j', exact: true }).click();
     await replaceEditorText(page, resource('Second', 202));
-    await convert.click();
+    await convertNow(page);
     await expect(page.getByRole('tab', { name: 'Second.lua', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByTestId('lua-editor').locator('.view-lines')).toContainText('return 202');
     await page.getByRole('tab', { name: 'First.lua', exact: true }).click();
@@ -186,7 +234,7 @@ endlibrary`;
 
     await page.getByRole('tab', { name: 'Second.j', exact: true }).click();
     await replaceEditorText(page, resource('First', 303));
-    await convert.click();
+    await convertNow(page);
     const first = page.getByRole('tab', { name: 'First.lua', exact: true });
     await expect(first).toHaveCount(1);
     await expect(first).toHaveAttribute('aria-selected', 'true');
@@ -196,7 +244,7 @@ endlibrary`;
 });
 
 test('disables actions for empty tabs and detects non-JASS input', async ({ page }) => {
-    for (const name of ['Convert to Lua', 'Share']) {
+    for (const name of ['Share']) {
         const button = page.getByRole('button', { name, exact: true });
         await expect(button).toBeDisabled();
         await expect(button).toHaveCSS('background-color', 'rgb(28, 35, 46)');
@@ -206,13 +254,13 @@ test('disables actions for empty tabs and detects non-JASS input', async ({ page
         await expect(button).toHaveCSS('cursor', 'not-allowed');
     }
     await page.getByRole('button', { name: 'Add source tab' }).click();
-    await expect(page.getByRole('button', { name: 'Convert to Lua' })).toBeDisabled();
+    const mode = page.getByRole('combobox', { name: 'Conversion mode' });
+    await expect(mode).toBeEnabled();
     await replaceEditorText(page, 'local value = 42');
-    const convert = page.getByRole('button', { name: 'Convert to Lua' });
-    await expect(convert).toBeDisabled();
+    await expect(mode).not.toHaveClass(/btn-recommended/);
     await expect(page.getByRole('button', { name: 'Share', exact: true })).toBeDisabled();
     await replaceEditorText(page, 'this is plain text');
-    await convert.click();
+    await convertNow(page);
     await expect(page.getByRole('status')).toContainText('No recognizable vJASS or Zinc syntax');
     await expect(page.getByRole('tab', { name: 'Untitled 1.lua' })).toHaveCount(0);
 });
@@ -237,7 +285,7 @@ test('reports invalid vJASS before replacing the editor with Lua', async ({ page
         'endglobals',
     ].join('\n'));
 
-    await page.getByRole('button', { name: 'Convert to Lua' }).click();
+    await convertNow(page);
     await expect(page.getByRole('status')).toContainText("'private' globals are only valid inside a library or scope");
     await expect(page.getByTestId('jass-editor').locator('.view-lines')).toContainText('private integer i');
     await expect(page.getByTestId('jass-editor')).toHaveAttribute('data-language', 'jass');
@@ -250,7 +298,7 @@ test('offers a clickable line link for conversion diagnostics', async ({ page })
         'endglobals',
     ].join('\n'));
 
-    await page.getByRole('button', { name: 'Convert to Lua' }).click();
+    await convertNow(page);
     const diagnosticLink = page.getByRole('button', { name: /View problematic line/ });
     await expect(diagnosticLink).toBeVisible();
     await diagnosticLink.click();
@@ -290,10 +338,10 @@ test('centers Settings on mobile and returns focus to the toolbar', async ({ pag
     await menuToggle.click();
     const configTrigger = page.getByRole('button', { name: 'Open editor options' });
     await expect(configTrigger).toBeVisible();
-    const compactConvert = page.getByRole('button', { name: 'Convert to Lua' });
-    await expect(compactConvert).toContainText('Lua');
+    const compactConvert = page.getByRole('combobox', { name: 'Conversion mode' });
+    await expect(compactConvert).toHaveValue('automatic');
     expect((await compactConvert.boundingBox())?.width).toBeGreaterThanOrEqual(55);
-    await expect(compactConvert.locator('.action-label-compact')).toBeVisible();
+    expect((await compactConvert.boundingBox())?.width).toBeGreaterThanOrEqual(55);
     await expect(page.getByRole('button', { name: 'Add {zinc} wrapper' })).toBeVisible();
     await configTrigger.click();
     const settings = page.getByRole('dialog', { name: 'Editor options' });
@@ -316,7 +364,7 @@ test('centers Settings on mobile and returns focus to the toolbar', async ({ pag
     await expect(page.getByText('Copy on convert')).toHaveCount(0);
     await page.getByRole('combobox', { name: 'Spacing:' }).selectOption('8');
     await expect(page.getByRole('combobox', { name: 'Spacing:' })).toHaveValue('8');
-    await expect(page.getByRole('button', { name: 'Convert to Lua' })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Conversion mode' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(settings).toBeHidden();
     await expect(configTrigger).toBeFocused();

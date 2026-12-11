@@ -31,13 +31,6 @@ const TopButtonsComponent = () => {
 
     const controls = [
         {
-            text: 'Convert to Lua',
-            icon: '\u21e2',
-            compactLabel: 'Lua',
-            title: 'Convert vJASS or Zinc to Lua',
-            clickHandler: () => convertEditorSource(context),
-        },
-        {
             text: 'Share',
             icon: '\u2197',
             compactLabel: 'Share',
@@ -57,40 +50,49 @@ const TopButtonsComponent = () => {
             },
         },
     ] as const;
+    const conversionModes = [
+        { value: 'automatic', label: 'Convert automatically' },
+        { value: 'manual', label: 'Convert manually' },
+        { value: 'paste', label: 'Convert automatically on paste' },
+        { value: 'paste-copy', label: 'Convert & copy on paste' },
+    ] as const;
+    const chooseConversionMode = (mode: typeof conversionModes[number]['value']) => {
+        context.setConversionMode(mode);
+        if (mode === 'manual' && hasUnconvertedSources) convertEditorSource(context);
+    };
 
     return (
         <>
         <div className="button-container">
             <div className="button-row" role="toolbar" aria-label="Source actions">
                 <div className="button-group button-group-primary">
-                    {controls.slice(0, 2).map((control) => (
-                        <button
-                            key={control.text}
-                            type="button"
-                            aria-label={control.text}
-                            title={control.title}
-                            ref={control.text === 'Share' ? shareButton : undefined}
-                            aria-haspopup={control.text === 'Share' ? 'dialog' : undefined}
-                            disabled={control.text === 'Share' ? !canShare : !canConvert}
-                            className={`btn btn-primary ${
-                            (control.text === 'Share' ? canShare : canConvert && activeKind === 'jass')
-                                ? 'btn-recommended'
-                                : ''
-                            }`}
-                            onClick={control.clickHandler}
-                        >
-                            <span className="action-icon" aria-hidden="true">{control.icon}</span>
-                            <span className="action-label">{control.text}</span>
-                            <span className="action-label-compact" aria-hidden="true">{control.compactLabel}</span>
-                        </button>
-                    ))}
+                    <label className={'conversion-mode-control' + (canConvert && activeKind === 'jass' ? ' conversion-mode-ready' : '')}>
+                        <select aria-label="Conversion mode" className={'conversion-mode-select btn btn-primary' +
+                            (canConvert && activeKind === 'jass' ? ' btn-recommended' : '')}
+                            value={context.conversionMode}
+                            onChange={(event) => chooseConversionMode(event.target.value as typeof conversionModes[number]['value'])}>
+                            {conversionModes.map((mode) => <option key={mode.value} value={mode.value}>{mode.label}</option>)}
+                        </select>
+                        <span className="conversion-mode-chevron" aria-hidden="true">⌄</span>
+                    </label>
+                    {context.conversionMode === 'manual' && <button type="button" className={'btn btn-primary convert-now' + (canConvert ? ' btn-recommended' : '')}
+                        aria-label="Convert now" title="Convert current source files to Lua" disabled={!canConvert}
+                        onClick={() => convertEditorSource(context)}><span aria-hidden="true">↻</span> Convert</button>}
+                    <button type="button" aria-label="Share" title="Copy or download generated Lua" ref={shareButton}
+                        aria-haspopup="dialog" disabled={!canShare}
+                        className={'btn btn-primary' + (canShare ? ' btn-recommended' : '')}
+                        onClick={() => setShowExport(true)}>
+                        <span className="action-icon" aria-hidden="true">↗</span>
+                        <span className="action-label">Share</span>
+                        <span className="action-label-compact" aria-hidden="true">Share</span>
+                    </button>
                 </div>
                 <button type="button" className="mobile-menu-toggle" aria-label="Open actions menu"
                     aria-expanded={showMobileMenu} onClick={() => setShowMobileMenu((open) => !open)}>
                     <span /><span /><span />
                 </button>
                 <div className={'button-group button-group-utility' + (showMobileMenu ? ' mobile-menu-open' : '')}>
-                    {controls.slice(2).map((control) => (
+                    {controls.slice(1).map((control) => (
                         <button
                             key={control.text}
                             type="button"

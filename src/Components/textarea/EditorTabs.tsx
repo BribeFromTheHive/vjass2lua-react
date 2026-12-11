@@ -121,13 +121,17 @@ export default function EditorTabs({ language }: { language: EditorTab['language
                             const trigger = event.currentTarget.querySelector<HTMLButtonElement>('.editor-tab-group-label');
                             if (trigger) open(language, trigger, undefined, { x: event.clientX, y: event.clientY });
                         }}>
-                        <button type="button" className="editor-tab-group-label" aria-label={label + ' menu'}
-                            aria-haspopup="menu" onClick={(event) => open(language, event.currentTarget)}>{label}</button>
+                        <button type="button" className="editor-tab-group-label"
+                            title={label + ' file actions'} aria-haspopup="menu"
+                            onClick={(event) => open(language, event.currentTarget)} aria-label={label + ' menu'}>
+                            <span aria-hidden="true">⋯</span>
+                        </button>
                         <div className="editor-tabs" role="tablist" aria-label={label}>
                             {tabs.map((tab) => {
                                 const active = tab.id === activeId;
                                 return (
                                     <div className={'editor-tab' + (active ? ' active' : '')} key={tab.id}
+                                        data-tab-id={tab.id}
                                         onContextMenu={(event) => {
                                             event.preventDefault();
                                             event.stopPropagation();

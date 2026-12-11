@@ -12,9 +12,12 @@ export interface EditorTab {
     language: 'jass' | 'lua';
     sourceTabId?: string;
     sourceSnapshot?: string;
+    autoManaged?: boolean;
     customName?: boolean;
     conversionErrors?: string[];
 }
+
+export type ConversionMode = 'automatic' | 'manual' | 'paste' | 'paste-copy';
 
 const sameSource = (left: string | undefined, right: string) =>
     left?.replace(/\r\n?/gu, '\n') === right.replace(/\r\n?/gu, '\n');
@@ -27,9 +30,21 @@ export const useConfigState = () => {
     const [tabs, setTabs] = useState<EditorTab[]>([{ id: 'tab-1', name: 'Untitled 1', source: '', language: 'jass' }]);
     const [activeTabId, setActiveTabId] = useState('tab-1');
     const [activeLuaTabId, setActiveLuaTabId] = useState<string>();
+    const [conversionMode, setConversionMode] = useState<ConversionMode>('automatic');
     const activeTabRef = useRef(activeTabId);
     activeTabRef.current = activeTabId;
     const nextTab = useRef(2);
+    const nextAutoOutput = useRef(1);
+    const autoOutputIds = useRef(new Map<string, string>());
+    const getAutoOutputId = (sourceTabId: string, preferredId?: string) => {
+        const current = autoOutputIds.current.get(sourceTabId);
+        if (current) return current;
+        const id = preferredId ?? `${sourceTabId}-auto-lua-${nextAutoOutput.current++}`;
+        autoOutputIds.current.set(sourceTabId, id);
+        return id;
+    };
+    const findAutoOutputId = (sourceTabId: string) => autoOutputIds.current.get(sourceTabId);
+    const beginAutoOutputSession = (sourceTabId: string) => autoOutputIds.current.delete(sourceTabId);
     const setEditorSource = (source: string) => {
         setCodeInput(source);
         const generated = isGeneratedLua(source);
@@ -127,6 +142,11 @@ export const useConfigState = () => {
         tabs,
         activeTabId,
         activeLuaTabId,
+        conversionMode,
+        setConversionMode,
+        getAutoOutputId,
+        findAutoOutputId,
+        beginAutoOutputSession,
         activateTab,
         activateLuaTab,
         addTab,

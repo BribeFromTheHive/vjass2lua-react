@@ -4,8 +4,9 @@ const Intro = () => (
         III Lua. It is a source transcompiler, not a map editor or whole-map
         migration tool. Paste source into the editor, review the generated Lua
         and annotations, then integrate and test it in a Lua-configured map.
-        Pasting vJASS or Zinc converts it automatically. Copy generated Lua
-        manually from a Lua file's context menu or the Share dialog.
+        Choose automatic conversion as you type, conversion only on paste,
+        conversion with a copy on paste, or manual conversion. Lua can be
+        copied from its context menu or Share.
     </p>
 );
 export default Intro;
