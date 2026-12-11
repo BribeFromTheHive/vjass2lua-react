@@ -82,9 +82,16 @@ function EditorPane({ language, tab, scrollLink }: { language: EditorTab['langua
                             if (!peer) return;
                             link.syncing = true;
                             try {
-                                const line = editor.getVisibleRanges()[0]?.startLineNumber ?? 1;
+                                const visibleRange = editor.getVisibleRanges()[0];
+                                const line = visibleRange
+                                    ? Math.round((visibleRange.startLineNumber + visibleRange.endLineNumber) / 2)
+                                    : 1;
                                 const mapping = language === 'jass' ? link.alignment?.sourceToOutput : link.alignment?.outputToSource;
                                 const mappedLine = mapping?.[line - 1] ?? line;
+                                // Align the viewport center. Matching only the first
+                                // visible line drifts whenever conversion adds or removes
+                                // rows farther down the visible region (for example Emmy
+                                // annotations before a DamageEngine method).
                                 const lineOffset = event.scrollTop - editor.getTopForLineNumber(line);
                                 const maxVertical = Math.max(0, peer.getScrollHeight() - peer.getLayoutInfo().height);
                                 const mappedScrollTop = Math.min(maxVertical, Math.max(0, peer.getTopForLineNumber(mappedLine) + lineOffset));

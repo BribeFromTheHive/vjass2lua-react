@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import luaparse from 'luaparse';
 import { transcompile } from '../src/parsing-modules/transcompile.ts';
+import { alignSourceLines } from '../src/editor/sourceAlignment.ts';
 
 const benchmarkPath = fileURLToPath(new URL('../benchmarks/vJass/DamageEngine.j', import.meta.url));
 const referenceLuaPath = fileURLToPath(new URL('../benchmarks/fixtures/DamageEngine.lua', import.meta.url));
@@ -40,6 +41,59 @@ describe('DamageEngine benchmark', () => {
         expect(output).toMatch(/---@type fun\(/);
         expect(output).toContain('---@type number');
         expect(output).toContain('---@class DamageTrigger');
+        expect(output).toContain('--[[');
+        expect(output).toContain('Map makers should probably');
+        const sourceLines = source.split(/\r?\n/u);
+        const outputLines = output.split(/\r?\n/u);
+        const sourceCommentLine = sourceLines.findIndex((line) => line.includes('Map makers should probably'));
+        const outputCommentLine = outputLines.findIndex((line) => line.includes('Map makers should probably'));
+        expect(outputCommentLine).toBeGreaterThanOrEqual(0);
+        const alignment = alignSourceLines(source, output);
+        const sourceCondition = sourceLines.findIndex((line) => line.includes('if this.sourceType'));
+        const outputCondition = outputLines.findIndex((line) => line.includes('if self.sourceType'));
+        expect(alignment.sourceToOutput[sourceCondition]).toBe(outputCondition + 1);
+        expect(alignment.sourceToOutput[sourceCommentLine]).toBe(outputCommentLine + 1);
+        expect(alignment.sourceToOutput[sourceCommentLine - 1]).toBe(outputCommentLine);
+        expect(alignment.sourceToOutput[sourceCommentLine - 2]).toBe(outputCommentLine - 1);
+        expect(outputLines[outputCondition].match(/^\s*/u)?.[0].length)
+            .toBe(sourceLines[sourceCondition].match(/^\s*/u)?.[0].length);
+        const sourceStructSync = sourceLines.findIndex((line) => line.includes('static method setStructFromGUI takes'));
+        const outputStructSync = outputLines.findIndex((line) => line.includes('function DamageTrigger.setStructFromGUI('));
+        expect(alignment.sourceToOutput[sourceStructSync]).toBe(outputStructSync + 1);
+        const sourceStructAssignment = sourceLines.findIndex((line) => line.includes('set Damage.index.damage     ='));
+        const outputStructAssignment = outputLines.findIndex((line) => /Damage\.index\.damage\s*=/u.test(line));
+        expect(alignment.sourceToOutput[sourceStructAssignment]).toBe(outputStructAssignment + 1);
+        const sourceFilterAssignment = sourceLines.findIndex((line) => line.includes('set udg_DamageFilterSourceA ='));
+        const outputFilterAssignment = outputLines.findIndex((line) => line.includes('udg_DamageFilterSourceA = 0'));
+        expect(alignment.sourceToOutput[sourceFilterAssignment]).toBe(outputFilterAssignment + 1);
+        const sourceToggle = sourceLines.findIndex((line) => line.includes('private method toggleAllFilters takes'));
+        const outputToggle = outputLines.findIndex((line) => line.includes('function DamageTrigger:toggleAllFilters('));
+        expect(alignment.sourceToOutput[sourceToggle]).toBe(outputToggle + 1);
+        const sourceOperator = sourceLines.findIndex((line, index) => index > sourceToggle && line.includes('method operator filter= takes'));
+        const outputOperator = outputLines.findIndex((line) => line.includes("DamageTrigger:_operatorset('filter'"));
+        expect(alignment.sourceToOutput[sourceOperator]).toBe(outputOperator + 1);
+        const sourceOperatorCall = sourceLines.findIndex((line, index) => index > sourceOperator && line.includes('call this.toggleAllFilters(true)'));
+        const outputOperatorCall = outputLines.findIndex((line) => line.includes('self:toggleAllFilters(true)'));
+        expect(alignment.sourceToOutput[sourceOperatorCall]).toBe(outputOperatorCall + 1);
+        const sourceRegister = sourceLines.findIndex((line, index) => index > sourceOperator && line.includes('static method registerVerbose takes'));
+        const outputRegister = outputLines.findIndex((line) => line.includes('function DamageTrigger.registerVerbose('));
+        expect(alignment.sourceToOutput[sourceRegister]).toBe(outputRegister + 1);
+        const sourceGetIndex = sourceLines.findIndex((line) => line.includes('method getStrIndex takes'));
+        const outputGetIndex = outputLines.findIndex((line) => line.includes('function DamageTrigger.getStrIndex('));
+        expect(alignment.sourceToOutput[sourceGetIndex]).toBe(outputGetIndex + 1);
+        const sourceDamageStruct = sourceLines.findIndex((line, index) => index > 800 && line.trim() === 'struct Damage extends array');
+        const sourceRangedField = sourceLines.findIndex((line, index) => index > sourceDamageStruct && line.includes('readonly boolean isRanged'));
+        const outputRangedField = outputLines.findIndex((line) => line.includes('---@field isRanged boolean'));
+        expect(alignment.sourceToOutput[sourceRangedField]).toBe(outputRangedField + 1);
+        const sourceArmorGate = sourceLines.findIndex((line, index) => index > sourceRangedField && line.includes('static if USE_ARMOR_MOD then'));
+        const outputArmorPierced = outputLines.findIndex((line, index) => index > outputRangedField && line.includes('---@field armorPierced number'));
+        const outputArmorGate = outputLines.findIndex((line, index) => index > outputRangedField && line.trim() === 'if USE_ARMOR_MOD then');
+        expect(alignment.sourceToOutput[sourceArmorGate]).toBe(outputArmorGate + 1);
+        const sourceArmorPierced = sourceLines.findIndex((line, index) => index > sourceArmorGate && line.includes('real    armorPierced'));
+        expect(alignment.sourceToOutput[sourceArmorPierced]).toBe(outputArmorPierced + 1);
+        for (let line = 1; line < alignment.sourceToOutput.length; line += 1) {
+            expect(alignment.sourceToOutput[line]).toBeGreaterThanOrEqual(alignment.sourceToOutput[line - 1]);
+        }
         try {
             luaparse.parse(output, { luaVersion: '5.2' });
         } catch (error) {

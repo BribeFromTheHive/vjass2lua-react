@@ -7,6 +7,28 @@ import { transcompile } from '../src/parsing-modules/transcompile.ts';
 import customProjectiles from '../benchmarks/vJass/CustomProjectiles.j?raw';
 
 describe('line-oriented JASS compiler', () => {
+    it('preserves multiline vJASS block comments, source indentation, and inline spacing', () => {
+        const source = [
+            'library CommentDemo',
+            'function Run takes nothing returns nothing',
+            '    /*',
+            '      Map makers should retain this comment indent',
+            '      including the second line',
+            '    */',
+            '    call BJDebugMsg("done") /*     Inline note',
+            '        continues here',
+            '    */',
+            'endfunction',
+            'endlibrary',
+        ].join('\n');
+        const result = compileSource(source);
+
+        expect(result.diagnostics).toEqual([]);
+        expect(result.code).toContain('--[[\n      Map makers should retain this comment indent\n      including the second line\n    ]]');
+        expect(result.code).toContain('BJDebugMsg("done") --[[   Inline note\n        continues here\n    ]]');
+        expect(result.code).not.toContain('-- Map makers');
+    });
+
     it('shares definitions across a batch while keeping errors with their source', () => {
         const [consumer, definitions, invalid] = compileSources([
             '//! runtextmacro DECLARE()',
@@ -554,5 +576,22 @@ endlibrary`).code;
         expect(result.code).toContain('function add(a, b)');
         expect(result.code).toContain('if a and b then');
         expect(result.code).toContain('return a + b');
+    });
+
+    it('does not add compiler indentation before standalone Zinc block comments', () => {
+        const source = [
+            '//! zinc',
+            'library RetroFade {',
+            '/*',
+            ' * The current fade-functional settings.',
+            ' */',
+            'real DURATION = 1.0;',
+            '}',
+            '//! endzinc',
+        ].join('\n');
+        const result = compileSource(source);
+        expect(result.diagnostics).toEqual([]);
+        expect(result.code).toContain('\n--[[\n * The current fade-functional settings.\n ]]');
+        expect(result.code).not.toContain('\n    --[[');
     });
 });

@@ -69,6 +69,8 @@ test('opens examples in fresh source tabs and groups their Lua separately', asyn
     await expect(outputs.getByRole('tab', { name: 'RetroFade.lua', exact: true })).toHaveAttribute('aria-selected', 'true');
     expect((await sources.boundingBox())!.x).toBeLessThan((await outputs.boundingBox())!.x);
     await sources.getByRole('tab', { name: 'Table.j', exact: true }).click();
+    await page.getByTestId('jass-editor').locator('textarea.inputarea').focus();
+    await page.keyboard.press('Control+Home');
     await expect(page.getByTestId('jass-editor').locator('.view-lines')).toContainText('library Table');
 });
 
@@ -339,6 +341,110 @@ test('links vertical and horizontal Monaco scrolling between panes', async ({ pa
     await page.keyboard.press('End');
     await expect.poll(async () => (await sourceThumb.boundingBox())?.x ?? 0).toBeGreaterThan(sourceThumbBefore?.x ?? 0);
     await expect.poll(async () => (await luaThumb.boundingBox())?.x ?? 0).toBeGreaterThan(luaThumbBefore?.x ?? 0);
+});
+
+test('keeps the Damage Engine checkConfig body aligned while scrolling', async ({ page }) => {
+    await page.getByRole('tab', { name: 'Examples' }).click();
+    await page.getByRole('button', { name: 'Open Damage Engine example', exact: true }).click();
+    const sourceEditor = page.getByTestId('jass-editor').locator('.monaco-editor');
+    const luaEditor = page.getByTestId('lua-editor').locator('.monaco-editor');
+    const sourceLine = sourceEditor.locator('.view-line').filter({ hasText: 'if this.sourceType' }).first();
+    const luaLine = luaEditor.locator('.view-line').filter({ hasText: 'if self.sourceType' }).first();
+
+    await sourceEditor.locator('textarea.inputarea').focus();
+    await page.keyboard.press('Control+f');
+    await page.keyboard.insertText('if this.sourceType');
+    await page.keyboard.press('Escape');
+    await expect(sourceLine).toBeVisible();
+    await expect(luaLine).toBeVisible();
+    const visibleLineY = (line: typeof sourceLine) => line.evaluateAll((elements) => {
+        const editor = elements[0]?.closest('.monaco-editor');
+        const bounds = editor?.getBoundingClientRect();
+        return elements.map((element) => element.getBoundingClientRect())
+            .filter((rect) => bounds && rect.bottom > bounds.top && rect.top < bounds.bottom)
+            .map((rect) => rect.y);
+    });
+    const sourceY = (await visibleLineY(sourceLine))[0];
+    const luaY = (await visibleLineY(luaLine))[0];
+    expect(sourceY).toBeDefined();
+    expect(luaY).toBeDefined();
+    expect(Math.abs(sourceY - luaY)).toBeLessThan(30);
+
+    const sourceStaticMethod = sourceEditor.locator('.view-line').filter({ hasText: 'static method setStructFromGUI' }).first();
+    const luaStaticMethod = luaEditor.locator('.view-line').filter({ hasText: 'function DamageTrigger.setStructFromGUI()' }).first();
+    await sourceEditor.locator('textarea.inputarea').focus();
+    await page.keyboard.press('Control+f');
+    await page.keyboard.insertText('static method setStructFromGUI');
+    await page.keyboard.press('Escape');
+    await expect(sourceStaticMethod).toBeVisible();
+    await expect(luaStaticMethod).toBeVisible();
+    const sourceMethodY = (await visibleLineY(sourceStaticMethod))[0];
+    const luaMethodY = (await visibleLineY(luaStaticMethod))[0];
+    expect(sourceMethodY).toBeDefined();
+    expect(luaMethodY).toBeDefined();
+    expect(Math.abs(sourceMethodY - luaMethodY)).toBeLessThan(30);
+
+    const sourceFilterReset = sourceEditor.locator('.view-line').filter({ hasText: 'set udg_DamageFilterSourceA = 0' }).first();
+    const luaFilterReset = luaEditor.locator('.view-line').filter({ hasText: 'udg_DamageFilterSourceA = 0' }).first();
+    await sourceEditor.locator('textarea.inputarea').focus();
+    await page.keyboard.press('Control+f');
+    await page.keyboard.insertText('set udg_DamageFilterSourceA = 0');
+    await page.keyboard.press('Escape');
+    await expect(sourceFilterReset).toBeVisible();
+    await expect(luaFilterReset).toBeVisible();
+    const sourceFilterY = (await visibleLineY(sourceFilterReset))[0];
+    const luaFilterY = (await visibleLineY(luaFilterReset))[0];
+    expect(sourceFilterY).toBeDefined();
+    expect(luaFilterY).toBeDefined();
+    expect(Math.abs(sourceFilterY - luaFilterY)).toBeLessThan(30);
+
+    const sourceFilterOperator = sourceEditor.locator('.view-line').filter({ hasText: 'method operator filter=' }).last();
+    const luaFilterOperator = luaEditor.locator('.view-line').filter({ hasText: "DamageTrigger:_operatorset('filter'" }).first();
+    await sourceEditor.locator('textarea.inputarea').focus();
+    await page.keyboard.press('Control+f');
+    await page.keyboard.insertText('method operator filter= takes');
+    await page.keyboard.press('Escape');
+    await expect(sourceFilterOperator).toBeVisible();
+    await expect(luaFilterOperator).toBeVisible();
+    const sourceOperatorY = (await visibleLineY(sourceFilterOperator))[0];
+    const luaOperatorY = (await visibleLineY(luaFilterOperator))[0];
+    expect(sourceOperatorY).toBeDefined();
+    expect(luaOperatorY).toBeDefined();
+    expect(Math.abs(sourceOperatorY - luaOperatorY)).toBeLessThan(30);
+
+    const sourceOperatorCall = sourceEditor.locator('.view-line').filter({ hasText: 'call this.toggleAllFilters(true)' }).first();
+    const luaOperatorCall = luaEditor.locator('.view-line').filter({ hasText: 'self:toggleAllFilters(true)' }).first();
+    await sourceEditor.locator('textarea.inputarea').focus();
+    await page.keyboard.press('Control+f');
+    await page.keyboard.insertText('call this.toggleAllFilters(true)');
+    await page.keyboard.press('Escape');
+    await expect(sourceOperatorCall).toBeVisible();
+    await expect(luaOperatorCall).toBeVisible();
+    const sourceCallY = (await visibleLineY(sourceOperatorCall))[0];
+    const luaCallY = (await visibleLineY(luaOperatorCall))[0];
+    expect(sourceCallY).toBeDefined();
+    expect(luaCallY).toBeDefined();
+    expect(Math.abs(sourceCallY - luaCallY)).toBeLessThan(30);
+
+    const checkDamageAlignment = async (sourceText: string, outputText: string) => {
+        const sourceAnchor = sourceEditor.locator('.view-line').filter({ hasText: sourceText }).first();
+        const luaAnchor = luaEditor.locator('.view-line').filter({ hasText: outputText }).first();
+        await sourceEditor.locator('textarea.inputarea').focus();
+        await page.keyboard.press('Control+f');
+        await page.keyboard.insertText(sourceText);
+        await page.keyboard.press('Escape');
+        await expect(sourceAnchor).toBeVisible();
+        await expect(luaAnchor).toBeVisible();
+        const sourceAnchorY = (await visibleLineY(sourceAnchor))[0];
+        const luaAnchorY = (await visibleLineY(luaAnchor))[0];
+        expect(sourceAnchorY).toBeDefined();
+        expect(luaAnchorY).toBeDefined();
+        expect(Math.abs(sourceAnchorY - luaAnchorY)).toBeLessThan(30);
+    };
+    await checkDamageAlignment('readonly boolean isRanged', '---@field isRanged');
+    await checkDamageAlignment('static if USE_ARMOR_MOD then', 'if USE_ARMOR_MOD then');
+    await checkDamageAlignment('real    armorPierced', '---@field armorPierced');
+    await checkDamageAlignment('private method setArmor', 'function Damage:setArmor');
 });
 
 test('preserves differently named Lua outputs and updates a matching filename', async ({ page }) => {

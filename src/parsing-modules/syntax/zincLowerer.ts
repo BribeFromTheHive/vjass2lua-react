@@ -162,16 +162,21 @@ const preserveZincBlockComments = (source: string) => {
         const nextComment = scanSource(suffix).find((item) => item.kind === 'comment');
         const suffixCode = nextComment ? suffix.slice(0, nextComment.start) : suffix;
         const commentLines = token.text.slice(2, token.text.endsWith('*/') ? -2 : undefined).split(/\r\n|\n|\r/u);
+        if (commentLines[0] === '') commentLines.shift();
+        const separateClose = commentLines.length > 0 && commentLines.at(-1)?.trim() === '';
+        const closeIndent = separateClose ? commentLines.pop() ?? '' : '';
         const suffixWhitespace = suffix.match(/^\s*/u)?.[0] ?? '';
         const preservedCommentLines = [...commentLines];
         if (prefix.trim() && (preservedCommentLines[0].match(/^[ \t]*/u)?.[0].length ?? 0) >= 2) {
             preservedCommentLines[0] = preservedCommentLines[0].replace(/^[ \t]{2}/u, '');
         }
         const prefixWhitespace = prefix.match(/[ \t]*$/u)?.[0] ?? '';
+        const sourceIndent = prefix.match(/^[ \t]*/u)?.[0] ?? '';
         const prefixSemicolons = scanSource(prefix).filter((item) => item.kind === 'other' && item.text === ';');
         const semicolonWhitespace = prefix.match(/[ \t]*;[ \t]*$/u)?.[0] ?? '';
         const openerMetadata = encodeURIComponent(JSON.stringify({
             whitespace: prefixWhitespace,
+            indent: sourceIndent,
             preserveSemicolon: prefixSemicolons.length > 1,
             semicolonWhitespace,
         }));
@@ -186,9 +191,9 @@ const preserveZincBlockComments = (source: string) => {
         const markers = [
             prefix.trim()
                 ? `//__VJASS2LUA_ZINC_BLOCK_OPEN_INLINE__${openerMetadata}`
-                : '//__VJASS2LUA_ZINC_BLOCK_OPEN_STANDALONE__',
+                : `//__VJASS2LUA_ZINC_BLOCK_OPEN_STANDALONE__${encodeURIComponent(JSON.stringify({ indent: sourceIndent }))}`,
             ...preservedCommentLines.map((line) => `//__VJASS2LUA_ZINC_BLOCK_LINE__${encodeURIComponent(line)}`),
-            '//__VJASS2LUA_ZINC_BLOCK_CLOSE__',
+            `//__VJASS2LUA_ZINC_BLOCK_CLOSE__${encodeURIComponent(JSON.stringify({ separateClose, closeIndent }))}`,
             ...(suffixCode.trim() ? [`//__VJASS2LUA_ZINC_BLOCK_SUFFIX__${encodeURIComponent(JSON.stringify({
                 whitespace: suffixWhitespace,
                 statementCount: suffixStatements.length,
@@ -219,10 +224,11 @@ export const restoreZincBlockComments = (source: string) => {
             const metadata = metadataText
                 ? JSON.parse(decodeURIComponent(metadataText)) as {
                     whitespace: string;
+                    indent: string;
                     preserveSemicolon: boolean;
                     semicolonWhitespace: string;
                 }
-                : { whitespace: ' ', preserveSemicolon: false, semicolonWhitespace: '' };
+                : { whitespace: ' ', indent: '', preserveSemicolon: false, semicolonWhitespace: '' };
             const previous = output.pop();
             const inlineGap = metadata.whitespace || ' ';
             const codeTerminator = metadata.preserveSemicolon
@@ -238,8 +244,12 @@ export const restoreZincBlockComments = (source: string) => {
             appendInlineFirstLine = true;
             continue;
         }
-        if (trimmed === '--__VJASS2LUA_ZINC_BLOCK_OPEN_STANDALONE__') {
-            output.push(indentation + '--[[');
+        if (trimmed.startsWith('--__VJASS2LUA_ZINC_BLOCK_OPEN_STANDALONE__')) {
+            const metadataText = trimmed.slice('--__VJASS2LUA_ZINC_BLOCK_OPEN_STANDALONE__'.length);
+            const metadata = metadataText
+                ? JSON.parse(decodeURIComponent(metadataText)) as { indent: string }
+                : { indent: '' };
+            output.push(metadata.indent + '--[[');
             appendInlineFirstLine = false;
             continue;
         }
@@ -250,8 +260,13 @@ export const restoreZincBlockComments = (source: string) => {
             appendInlineFirstLine = false;
             continue;
         }
-        if (trimmed === '--__VJASS2LUA_ZINC_BLOCK_CLOSE__') {
-            if (output.length) output[output.length - 1] += ']]';
+        if (trimmed.startsWith('--__VJASS2LUA_ZINC_BLOCK_CLOSE__')) {
+            const metadataText = trimmed.slice('--__VJASS2LUA_ZINC_BLOCK_CLOSE__'.length);
+            const metadata = metadataText
+                ? JSON.parse(decodeURIComponent(metadataText)) as { separateClose: boolean; closeIndent: string }
+                : { separateClose: false, closeIndent: '' };
+            if (metadata.separateClose) output.push(metadata.closeIndent + ']]');
+            else if (output.length) output[output.length - 1] += ']]';
             else output.push(indentation + '--[[]]');
             continue;
         }

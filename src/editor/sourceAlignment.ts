@@ -1,3 +1,5 @@
+import { scanSource } from '../parsing-modules/syntax/sourceScanner.ts';
+
 export interface SourceAlignment {
     /** Zero-based source line indexes mapped to one-based output line numbers. */
     sourceToOutput: number[];
@@ -6,8 +8,28 @@ export interface SourceAlignment {
 }
 
 const normalizedLine = (line: string, owner?: string) => {
-    let value = line.trim().replace(/^(?:\/\/|--)/u, '--').replace(/^--\s*/u, '');
+    const trimmed = line.trim();
+    // Field declarations often carry trailing `// stores ...` notes. Keep the
+    // field name as an anchor even when the source comment is not emitted.
+    const sourceField = owner && !/^(?:call|set|local)\s+/iu.test(trimmed) &&
+        trimmed.match(/^(?:(?:readonly|static|private|public|constant)\s+)*(?:[\w]+\s+)([\w]+)(?:\s*=.*)?(?:\s*\/\/.*)?$/iu);
+    const generatedField = owner && trimmed.match(/^---@field\s+([\w]+)\s+/iu);
+    if (sourceField) return `field ${sourceField[1].toLowerCase()}`;
+    if (generatedField) return `field ${generatedField[1].toLowerCase()}`;
+    let value = line.trim()
+        .replace(/^\/\*/u, '')
+        .replace(/^--\[(=*)\[/u, '')
+        .replace(/\*\/$/u, '')
+        .replace(/\](=*)\]$/u, '')
+        .replace(/^(?:\/\/|--)/u, '--')
+        .replace(/^--\s*/u, '');
     if (!value) return '';
+    // Keep static-if headers as control-flow anchors. Otherwise the generic
+    // local-declaration matcher can misread `static if FLAG then` as a local
+    // named `then`, letting an unrelated repeated branch win the LCS match.
+    if (/^(?:static\s+)?if\b.*\bthen$/iu.test(value)) {
+        return value.replace(/^static\s+/iu, '').replace(/\s+/gu, ' ');
+    }
     const sourceClass = value.match(/^(?:public\s+|private\s+)?(struct|module)\s+(\w+)/iu);
     const generatedClass = value.match(/^(?:local\s+)?(\w+)\s*=\s*Struct\(/u);
     if (sourceClass) return `${sourceClass[1].toLowerCase()} ${sourceClass[2].toLowerCase()}`;
@@ -19,17 +41,33 @@ const normalizedLine = (line: string, owner?: string) => {
     const sourceMethod = value.match(/^(?:private\s+|public\s+|static\s+)*method\s+(\w+)/iu);
     const sourceFunction = value.match(/^(?:private\s+|public\s+|static\s+)*function\s+(\w+)/iu);
     const generatedMethod = value.match(/^function\s+([\w.]+):([\w]+)/iu);
+    const sourceOperator = value.match(/^(?:private\s+|public\s+|static\s+)*method\s+operator\s+(\S+)\s+takes\b/iu);
+    const generatedOperator = value.match(/^[\w.]+:_operator(set|get)\('([^']+)'/iu);
+    if (sourceOperator) return `method ${owner?.toLowerCase() ?? ''}.${sourceOperator[1].toLowerCase()}`;
+    if (generatedOperator) return `method ${owner?.toLowerCase() ?? ''}.${generatedOperator[2].toLowerCase()}${generatedOperator[1].toLowerCase() === 'set' ? '=' : ''}`;
     if (sourceMethod) return `method ${owner?.toLowerCase() ?? ''}.${sourceMethod[1].toLowerCase()}`;
     if (generatedMethod) return `method ${generatedMethod[1].toLowerCase()}.${generatedMethod[2].toLowerCase()}`;
+    const generatedStaticMethod = value.match(/^function\s+([\w.]+)\.([\w]+)\s*\(/iu);
+    if (generatedStaticMethod && (!owner || generatedStaticMethod[1].toLowerCase() === owner.toLowerCase())) {
+        return `method ${generatedStaticMethod[1].toLowerCase()}.${generatedStaticMethod[2].toLowerCase()}`;
+    }
     const generatedFunction = value.match(/^function\s+([\w.]+)/iu);
     const functionHeader = sourceFunction ?? generatedFunction;
     if (functionHeader) return `function ${functionHeader[1].toLowerCase()}`;
-    const sourceLocal = value.match(/^(?:local\s+)?(?:(?:private|public|static|constant|readonly)\s+)*(?:[\w]+\s+)+(?:array\s+)?([\w]+)(?:\s*=.*)?$/iu);
+    const sourceLocal = !/^(?:call|set)\s+/iu.test(value) &&
+        value.match(/^(?:local\s+)?(?:(?:private|public|static|constant|readonly)\s+)*(?:[\w]+\s+)+(?:array\s+)?([\w]+)(?:\s*=.*)?$/iu);
     const generatedLocal = value.match(/^local\s+([\w]+)(?:\s*=.*)?(?:\s+---@type\b.*)?$/iu);
     if (sourceLocal) return `local ${sourceLocal[1].toLowerCase()}`;
     if (generatedLocal) return `local ${generatedLocal[1].toLowerCase()}`;
     if (/^(?:endfunction|endmethod|endstruct|endif|endloop|end)$/u.test(value)) return 'end';
-    value = value.replace(/^(?:call|set)\s+/u, '').replace(/\s+/gu, ' ');
+    value = value
+        .replace(/^(?:call|set)\s+/u, '')
+        .replace(/^static\s+(?=if\b)/iu, '')
+        .replace(/\bthis\b/giu, 'self')
+        .replace(/\bnull\b/giu, 'nil')
+        .replace(/!=/gu, '~=')
+        .replace(/\bself\.([\w$]+)(?=\s*\()/gu, 'self:$1')
+        .replace(/\s+/gu, ' ');
     return value;
 };
 
@@ -42,21 +80,82 @@ const fillBetween = (map: number[], sourceStart: number, sourceEnd: number, outp
     }
 };
 
+const blockCommentLines = (source: string, language: 'jass' | 'lua') => {
+    const lines = source.split(/\r?\n/u);
+    const masked = new Set<number>();
+    for (const token of scanSource(source, language)) {
+        if (token.kind !== 'comment' || !(language === 'jass' ? token.text.startsWith('/*') : /^--\[(=*)\[/u.test(token.text))) continue;
+        const firstLine = source.slice(0, token.start).split(/\r?\n/u).length - 1;
+        const lastLine = source.slice(0, token.end).split(/\r?\n/u).length - 1;
+        const firstStart = source.lastIndexOf('\n', token.start - 1) + 1;
+        const lastEndIndex = source.indexOf('\n', token.end);
+        const lastEnd = lastEndIndex < 0 ? source.length : lastEndIndex;
+        const hasCodeBefore = Boolean(source.slice(firstStart, token.start).trim());
+        const hasCodeAfter = Boolean(source.slice(token.end, lastEnd).trim());
+        for (let line = firstLine; line <= Math.min(lastLine, lines.length - 1); line += 1) {
+            if (line === firstLine && hasCodeBefore) continue;
+            if (line === lastLine && hasCodeAfter) continue;
+            masked.add(line);
+        }
+    }
+    return masked;
+};
+
 /** Aligns equivalent source/output lines, then interpolates transformed or removed lines between matches. */
 export const alignSourceLines = (source: string, output: string): SourceAlignment => {
     const sourceLines = source.split(/\r?\n/u);
     const outputLines = output.split(/\r?\n/u);
+    const sourceBlockLines = blockCommentLines(source, 'jass');
+    const outputBlockLines = blockCommentLines(output, 'lua');
     const keysWithOwners = (lines: string[], isOutput: boolean) => {
         let owner: string | undefined;
-        return lines.map((line) => {
+        let callable: string | undefined;
+        let outputBlockDepth = 0;
+        let inNovjass = false;
+        return lines.map((line, lineIndex) => {
             const trimmed = line.trim();
+            const novjassStart = isOutput
+                ? /^--\s+(?:\/\/!|--!)\s*novjass\b/iu.test(trimmed)
+                : /^\/\/!\s*novjass\b/iu.test(trimmed);
+            const novjassEnd = isOutput
+                ? /^--\s+(?:\/\/!|--!)\s*endnovjass\b/iu.test(trimmed)
+                : /^\/\/!\s*endnovjass\b/iu.test(trimmed);
+            if (novjassStart) { inNovjass = true; return ''; }
+            if (novjassEnd) { inNovjass = false; return ''; }
+            if (inNovjass) return '';
+            if ((isOutput ? outputBlockLines : sourceBlockLines).has(lineIndex)) return '';
             const sourceClass = trimmed.match(/^(?:public\s+|private\s+)?struct\s+(\w+)/iu);
             const outputClass = trimmed.match(/^(?:local\s+)?(\w+)\s*=\s*Struct\(/u);
-            const key = normalizedLine(line, owner);
-            if (sourceClass) owner = sourceClass[1];
-            if (outputClass) owner = outputClass[1];
+            const sourceOperator = !isOutput && trimmed.match(/^(?:private\s+|public\s+|static\s+)*method\s+operator\s+(\S+)\s+takes\b/iu);
+            const outputOperator = isOutput && trimmed.match(/^[\w.]+:_operator(set|get)\('([^']+)'/iu);
+            const sourceCallable = !isOutput && trimmed.match(/^(?:private\s+|public\s+|static\s+)*(?:method|function)\s+(\w+)/iu);
+            const outputCallable = isOutput && trimmed.match(/^function\s+([\w.]+?)(?:[.:]([\w]+))?\s*\(/iu);
+            if (sourceOperator) callable = sourceOperator[1].toLowerCase();
+            else if (sourceCallable) callable = sourceCallable[1].toLowerCase();
+            if (outputOperator) {
+                callable = `${outputOperator[2].toLowerCase()}${outputOperator[1].toLowerCase() === 'set' ? '=' : ''}`;
+                outputBlockDepth = 0;
+            } else if (outputCallable) {
+                callable = (outputCallable[2] ?? outputCallable[1] ?? '').toLowerCase();
+                outputBlockDepth = 0;
+            }
+            let key = normalizedLine(line, owner);
+            if (callable && key) key = `${owner?.toLowerCase() ?? ''}.${callable}:${key}`;
+            if (sourceClass) { owner = sourceClass[1]; callable = undefined; }
+            if (outputClass) { owner = outputClass[1]; callable = undefined; }
             if (isOutput && /^end\s*--\s*struct\b/iu.test(trimmed)) owner = undefined;
             if (!isOutput && /^endstruct\b/iu.test(trimmed)) owner = undefined;
+            if (!isOutput && /^(?:endfunction|endmethod)\b/iu.test(trimmed)) callable = undefined;
+            if (isOutput && callable) {
+                if (/^(?:if|for|while|repeat)\b/iu.test(trimmed)) outputBlockDepth += 1;
+                if (/^end\b/iu.test(trimmed)) {
+                    if (outputBlockDepth > 0) outputBlockDepth -= 1;
+                    else callable = undefined;
+                }
+                // Operator bodies are emitted as `..._operator(..., function(...)`
+                // and close with `end)`, rather than the ordinary function's `end`.
+                if (/^end\)\s*$/u.test(trimmed)) callable = undefined;
+            }
             return key;
         });
     };
@@ -88,6 +187,50 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
             } else if (lcs[(source + 1) * width + target] >= lcs[index + 1]) source++;
             else target++;
         }
+    } else {
+        // Full libraries can exceed the quadratic LCS budget. Use unique
+        // semantic lines as ordered anchors and interpolate only the gaps.
+        const uniquePositions = (keys: string[]) => {
+            const result = new Map<string, number>();
+            const duplicates = new Set<string>();
+            keys.forEach((key, index) => {
+                if (!key) return;
+                if (result.has(key)) duplicates.add(key);
+                else result.set(key, index);
+            });
+            duplicates.forEach((key) => result.delete(key));
+            return result;
+        };
+        const sourcePositions = uniquePositions(sourceKeys);
+        const outputPositions = uniquePositions(outputKeys);
+        const candidates = [...sourcePositions.entries()]
+            .flatMap(([key, sourceIndex]) => {
+                const outputIndex = outputPositions.get(key);
+                return outputIndex === undefined ? [] : [[sourceIndex, outputIndex] as [number, number]];
+            })
+            .sort(([sourceA], [sourceB]) => sourceA - sourceB);
+        // Keep a non-crossing subsequence of source/output semantic anchors.
+        const tails: number[] = [];
+        const tailCandidates: number[] = [];
+        const previous = new Array<number>(candidates.length).fill(-1);
+        candidates.forEach(([, outputIndex], candidateIndex) => {
+            let low = 0;
+            let high = tails.length;
+            while (low < high) {
+                const middle = (low + high) >>> 1;
+                if (tails[middle] < outputIndex) low = middle + 1;
+                else high = middle;
+            }
+            tails[low] = outputIndex;
+            previous[candidateIndex] = low > 0 ? tailCandidates[low - 1] : -1;
+            tailCandidates[low] = candidateIndex;
+        });
+        let candidateIndex = tailCandidates[tails.length - 1] ?? -1;
+        while (candidateIndex >= 0) {
+            matches.push(candidates[candidateIndex]);
+            candidateIndex = previous[candidateIndex];
+        }
+        matches.reverse();
     }
 
     const anchors: Array<[number, number]> = [[0, 0], ...matches,
@@ -101,6 +244,57 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
         sourceToOutput[sourceLine] = outputLine;
         outputToSource[outputLine] = sourceLine;
     }
+    // Comment bodies are often duplicated (for example boilerplate notes in
+    // large libraries). LCS can anchor a source comment to an earlier copy.
+    // Pair whole block comments by their contents and map their rows directly.
+    const blockComments = (lines: string[], lua: boolean) => {
+        const blocks: Array<{ start: number; end: number; key: string }> = [];
+        let start = -1;
+        let body: string[] = [];
+        for (let index = 0; index < lines.length; index += 1) {
+            const line = lines[index];
+            if (start < 0 && (lua ? /--\[(=*)\[/u.test(line) : /\/\*/u.test(line))) {
+                start = index;
+                body = [];
+                const luaOpener = lua ? line.match(/--\[(=*)\[/u)?.[0] : undefined;
+                const openerEnd = lua ? (luaOpener ? line.indexOf(luaOpener) + luaOpener.length : line.length) : line.indexOf('/*') + 2;
+                const closer = lua ? line.indexOf(']]') : line.indexOf('*/');
+                const afterOpen = line.slice(openerEnd, closer >= 0 ? closer : undefined);
+                if (afterOpen.trim()) body.push(afterOpen.trim());
+                if (closer >= 0) {
+                    blocks.push({ start, end: index, key: body.join('\n') });
+                    start = -1;
+                }
+                continue;
+            }
+            if (start >= 0) {
+                const closer = lua ? line.indexOf(']]') : line.indexOf('*/');
+                const content = line.slice(0, closer >= 0 ? closer : undefined).trim();
+                if (content) body.push(content);
+                if (closer >= 0) {
+                    blocks.push({ start, end: index, key: body.join('\n') });
+                    start = -1;
+                }
+            }
+        }
+        return blocks;
+    };
+    const sourceBlocks = blockComments(sourceLines, false);
+    const outputBlocks = blockComments(outputLines, true);
+    const pairedOutputs = new Set<number>();
+    const blockPairs: Array<[typeof sourceBlocks[number], typeof outputBlocks[number]]> = [];
+    for (const sourceBlock of sourceBlocks) {
+        const outputIndex = outputBlocks.findIndex((block, index) => !pairedOutputs.has(index) && block.key === sourceBlock.key);
+        if (outputIndex < 0) continue;
+        pairedOutputs.add(outputIndex);
+        const outputBlock = outputBlocks[outputIndex];
+        blockPairs.push([sourceBlock, outputBlock]);
+        const count = Math.min(sourceBlock.end - sourceBlock.start + 1, outputBlock.end - outputBlock.start + 1);
+        for (let offset = 0; offset < count; offset += 1) {
+            sourceToOutput[sourceBlock.start + offset] = outputBlock.start + offset;
+            outputToSource[outputBlock.start + offset] = sourceBlock.start + offset;
+        }
+    }
     const reverseAnchors = [[0, 0], ...matches.map(([sourceLine, outputLine]) => [outputLine, sourceLine] as [number, number]),
         [outputLines.length - 1, sourceLines.length - 1] as [number, number]];
     for (let index = 0; index < reverseAnchors.length - 1; index++) {
@@ -108,7 +302,34 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
         const [outputEnd, sourceEnd] = reverseAnchors[index + 1];
         fillBetween(outputToSource, outputStart, outputEnd, sourceStart, sourceEnd);
     }
+    for (const [sourceBlock, outputBlock] of blockPairs) {
+        const count = Math.min(sourceBlock.end - sourceBlock.start + 1, outputBlock.end - outputBlock.start + 1);
+        for (let offset = 0; offset < count; offset += 1) {
+            sourceToOutput[sourceBlock.start + offset] = outputBlock.start + offset;
+            outputToSource[outputBlock.start + offset] = sourceBlock.start + offset;
+        }
+        for (let offset = 1; sourceBlock.start - offset >= 0 && outputBlock.start - offset >= 0; offset += 1) {
+            if (sourceLines[sourceBlock.start - offset].trim() || outputLines[outputBlock.start - offset].trim()) break;
+            sourceToOutput[sourceBlock.start - offset] = outputBlock.start - offset;
+            outputToSource[outputBlock.start - offset] = sourceBlock.start - offset;
+        }
+        for (let offset = 0; sourceBlock.end + offset + 1 < sourceLines.length && outputBlock.end + offset + 1 < outputLines.length; offset += 1) {
+            if (sourceLines[sourceBlock.end + offset + 1].trim() || outputLines[outputBlock.end + offset + 1].trim()) break;
+            sourceToOutput[sourceBlock.end + offset + 1] = outputBlock.end + offset + 1;
+            outputToSource[outputBlock.end + offset + 1] = sourceBlock.end + offset + 1;
+        }
+    }
 
+    // Comment blocks can repeat verbatim in large resources, so their best
+    // content match may cross a later code anchor. Scroll mappings must stay
+    // ordered even when this happens; clamp any crossing comment rows to the
+    // closest monotonic location.
+    for (let line = 1; line < sourceToOutput.length; line += 1) {
+        sourceToOutput[line] = Math.max(sourceToOutput[line], sourceToOutput[line - 1]);
+    }
+    for (let line = 1; line < outputToSource.length; line += 1) {
+        outputToSource[line] = Math.max(outputToSource[line], outputToSource[line - 1]);
+    }
     // Monaco line numbers are one based; keep array index zero mapped to the first line.
     return {
         sourceToOutput: sourceToOutput.slice(0, sourceLines.length).map((line) => line + 1),

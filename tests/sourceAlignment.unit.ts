@@ -4,6 +4,57 @@ import { alignSourceLines } from '../src/editor/sourceAlignment.ts';
 import { compileSource } from '../src/parsing-modules/compiler.ts';
 
 describe('source and output line alignment', () => {
+    it('anchors corresponding lines inside preserved vJASS block comments', () => {
+        const source = [
+            'function Run takes nothing returns nothing',
+            '    /*',
+            '      Map makers should retain this comment indent',
+            '    */',
+            '    call BJDebugMsg("done")',
+            'endfunction',
+        ].join('\n');
+        const output = [
+            'function Run()',
+            '    --[[',
+            '      Map makers should retain this comment indent',
+            '    ]]',
+            '    BJDebugMsg("done")',
+            'end',
+        ].join('\n');
+        const alignment = alignSourceLines(source, output);
+
+        expect(alignment.sourceToOutput[2]).toBe(3);
+        expect(alignment.outputToSource[2]).toBe(3);
+    });
+
+    it('treats novjass regions as documentation on both sides of the alignment', () => {
+        const alignment = alignSourceLines(
+            [
+                '//! novjass',
+                'struct DamageTrigger extends array',
+                '    method operator filter= takes integer filter returns nothing',
+                '    endmethod',
+                '//! endnovjass',
+                'struct DamageTrigger extends array',
+                '    method getStrIndex takes nothing returns integer',
+                '    endmethod',
+                'endstruct',
+            ].join('\n'),
+            [
+                '-- //! novjass',
+                '-- struct DamageTrigger extends array',
+                '--     method operator filter= takes integer filter returns nothing',
+                '--     endmethod',
+                '-- //! endnovjass',
+                'DamageTrigger = Struct()',
+                'function DamageTrigger:getStrIndex()',
+                'end',
+            ].join('\n'),
+        );
+
+        expect(alignment.sourceToOutput[6]).toBe(7);
+    });
+
     it('matches equivalent code after generated annotations shift output lines', () => {
         const source = `library Demo
 function Run takes nothing returns nothing

@@ -548,7 +548,15 @@ const renderNode = (
         headerLines.push(...scopeConstants(ownSource, qualifiedName, requiresPublicPrefix).map((line) => spacing + line));
         const body = renderChildren(program, node.children, {
             ...context,
-            indent: context.indent + 1,
+            // The OnInit wrapper is a compiler detail. Keep resources at the
+            // indentation level they used in the source library body instead
+            // of shifting every declaration and method one level to the right.
+            indent: context.indent + (node.children.length
+                ? Math.floor(Math.min(...node.children.map((child) => {
+                    const sourceLine = program.source.split(/\r?\n/u)[child.location.line - 1] ?? '';
+                    return sourceLine.match(/^[ \t]*/u)?.[0].length ?? 0;
+                })) / Math.max(1, spacing.length))
+                : 0),
             scopePrefix: `'${qualifiedName}_'`,
             moduleScope: qualifiedName,
             qualifiedPrefix,
