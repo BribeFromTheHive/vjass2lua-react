@@ -150,25 +150,75 @@ const preserveZincBlockComments = (source: string) => {
         if (text === '//! endzinc' || text === '--! endzinc') { inZinc = false; continue; }
         if (!inZinc || !token.text.startsWith('/*')) continue;
 
-        // Zinc block comments are documentation, not syntax. Lower each visual
-        // line to a Lua/JASS line comment so tables and ASCII diagrams survive.
-        // If code follows the closing */ on the same line, move it below the
-        // preserved comment block so it is not swallowed by the // marker.
+        // Carry Zinc block comments through the JASS parser as tagged line
+        // comments, then restore them as Lua block comments after emission.
+        // This keeps source code after */ available to the lowerer while the
+        // restored closing delimiter can share its original row with that code.
         const newline = source.indexOf('\n', token.end);
         const lineEnd = newline < 0 ? source.length : newline;
         const lineStart = source.lastIndexOf('\n', token.start - 1) + 1;
         const prefix = source.slice(lineStart, token.start);
         const suffix = source.slice(token.end, lineEnd);
         const commentLines = token.text.slice(2, token.text.endsWith('*/') ? -2 : undefined).split(/\r\n|\n|\r/u);
-        const preserved = commentLines.map((line) => `//${line}`).join('\n');
+        const suffixWhitespace = suffix.match(/^\s*/u)?.[0] ?? '';
+        const markers = [
+            `//__VJASS2LUA_ZINC_BLOCK_OPEN_${prefix.trim() ? 'INLINE' : 'STANDALONE'}__`,
+            ...commentLines.map((line) => `//__VJASS2LUA_ZINC_BLOCK_LINE__${encodeURIComponent(line)}`),
+            '//__VJASS2LUA_ZINC_BLOCK_CLOSE__',
+            ...(suffix.trim() ? [`//__VJASS2LUA_ZINC_BLOCK_SUFFIX__${encodeURIComponent(suffixWhitespace)}`] : []),
+        ].join('\n');
         replacements.push({
             start: token.start,
             end: token.end,
-            text: (prefix.trim() ? '\n' : '') + preserved + (suffix.trim() ? '\n' : ''),
+            text: (prefix.trim() ? '\n' : '') + markers + (suffix.trim() ? '\n' : ''),
         });
     }
     return replacements.reduceRight((result, replacement) =>
         result.slice(0, replacement.start) + replacement.text + result.slice(replacement.end), source);
+};
+
+/** Restores tagged Zinc comments as Lua block comments after code emission. */
+export const restoreZincBlockComments = (source: string) => {
+    const lines = source.split('\n');
+    const output: string[] = [];
+    for (let index = 0; index < lines.length; index += 1) {
+        const line = lines[index];
+        const trimmed = line.trimStart();
+        const indentation = line.slice(0, line.length - trimmed.length);
+        if (trimmed === '--__VJASS2LUA_ZINC_BLOCK_OPEN_INLINE__') {
+            const previous = output.pop();
+            if (previous !== undefined) {
+                const annotation = previous.match(/^(.*?)(\s+---@type\s+.+)$/u);
+                if (annotation) {
+                    output.push(indentation + annotation[2].trimStart());
+                    output.push(annotation[1] + ' --[[');
+                } else output.push(previous + ' --[[');
+            }
+            else output.push(indentation + '--[[');
+            continue;
+        }
+        if (trimmed === '--__VJASS2LUA_ZINC_BLOCK_OPEN_STANDALONE__') {
+            output.push(indentation + '--[[');
+            continue;
+        }
+        if (trimmed.startsWith('--__VJASS2LUA_ZINC_BLOCK_LINE__')) {
+            output.push(indentation + decodeURIComponent(trimmed.slice('--__VJASS2LUA_ZINC_BLOCK_LINE__'.length)));
+            continue;
+        }
+        if (trimmed === '--__VJASS2LUA_ZINC_BLOCK_CLOSE__') {
+            if (output.length) output[output.length - 1] += ']]';
+            else output.push(indentation + '--[[]]');
+            continue;
+        }
+        if (trimmed.startsWith('--__VJASS2LUA_ZINC_BLOCK_SUFFIX__')) {
+            const whitespace = decodeURIComponent(trimmed.slice('--__VJASS2LUA_ZINC_BLOCK_SUFFIX__'.length));
+            const suffix = lines[++index]?.trimStart() ?? '';
+            if (output.length && suffix) output[output.length - 1] += whitespace + suffix;
+            continue;
+        }
+        output.push(line);
+    }
+    return output.join('\n');
 };
 
 /** Lowers the common brace-based Zinc subset into JASS before AST construction. */

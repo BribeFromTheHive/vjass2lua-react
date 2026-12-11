@@ -313,9 +313,8 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
                     const leftHandSide = `${visibility ? 'local ' : ''}${completeGroups.map((item) => item.name).join(', ')}`;
                     const assignmentGap = options.preserveAssignmentAlignment
                         ? ' '.repeat(Math.max(1, (assignment?.start ?? nameToken.start) - leftHandSide.length)) : ' ';
-                    const typeAnnotation = options.includeEmmy ? ` --[[@as ${convertJASSTypeToLua(declaration)}]]` : '';
                     const values = completeGroups.map((item) =>
-                        `${expression(item.value, declaration === 'integer', declaration === 'string', stringNames)}${typeAnnotation}`,
+                        expression(item.value, declaration === 'integer', declaration === 'string', stringNames),
                     );
                     emit(`${leftHandSide}${assignmentGap}= ${values.join(', ')}`, 0);
                     if (visibility === 'public' && options.publicPrefix) {

@@ -2,7 +2,7 @@ import { canCompileJassLines, compileJassLines } from './syntax/lineCompiler.ts'
 import { parseProgram } from './syntax/containerParser.ts';
 import { canCompileAst, createAstCompiler } from './syntax/astCompiler.ts';
 import { expandTextmacroBatch } from './syntax/textmacroExpander.ts';
-import { lowerZincBlocks } from './syntax/zincLowerer.ts';
+import { lowerZincBlocks, restoreZincBlockComments } from './syntax/zincLowerer.ts';
 import { validateJassProgram } from './syntax/syntaxValidator.ts';
 import { lowerBlockComments, scanSource } from './syntax/sourceScanner.ts';
 import { foldLibraryConditions } from './syntax/libraryConditions.ts';
@@ -77,9 +77,10 @@ export const compileSources = (sources: readonly string[], options: CompilerOpti
             if (result.diagnostics.length > program.diagnostics.length) {
                 return { code: original, processor: 'unsupported', diagnostics: result.diagnostics, fatalDiagnostics: result.diagnostics };
             }
-            const luaDiagnostics = validateGeneratedLua(result.code);
+            const code = restoreZincBlockComments(result.code);
+            const luaDiagnostics = validateGeneratedLua(code);
             return {
-                code: result.code,
+                code,
                 processor: 'ast',
                 diagnostics: [...result.diagnostics, ...luaDiagnostics],
                 fatalDiagnostics: luaDiagnostics,
@@ -89,7 +90,7 @@ export const compileSources = (sources: readonly string[], options: CompilerOpti
             const diagnostics = ['Unsupported source construct; conversion was not applied.'];
             return { code: original, processor: 'unsupported', diagnostics, fatalDiagnostics: diagnostics };
         }
-        const code = compileJassLines(source, options);
+        const code = restoreZincBlockComments(compileJassLines(source, options));
         const luaDiagnostics = validateGeneratedLua(code);
         return {
             code,

@@ -45,10 +45,11 @@ describe('Zinc example benchmark', () => {
         expect(result.code).toContain('Z-Start');
         expect(result.code).toContain('Allowed values');
         expect(result.code).toContain('---------------------------------------------------------------------------------------');
+        expect(result.code).toContain('|  Z-Start ]]    fog[0] = 3000.00');
         expect(result.code).not.toContain('local thistype');
     });
 
-    it('keeps grouped Zinc assignments and annotates each value for LuaLS', () => {
+    it('keeps grouped Zinc assignments without adding redundant value casts', () => {
         const groupedSource = [
             '//! zinc',
             'library GroupedValues {',
@@ -59,7 +60,8 @@ describe('Zinc example benchmark', () => {
         const result = compileSource(groupedSource, { includeEmmy: true });
 
         expect(result.diagnostics).toEqual([]);
-        expect(result.code).toContain('local x, y = 1 --[[@as integer]], 2 --[[@as integer]]');
+        expect(result.code).toContain('local x, y = 1, 2');
+        expect(result.code).not.toContain('--[[@as integer]]');
         expect(() => luaparse.parse(result.code, { luaVersion: '5.2' })).not.toThrow();
 
         const converted = transcompile(groupedSource, {
@@ -76,7 +78,7 @@ describe('Zinc example benchmark', () => {
             isConverted: { current: false },
             prevText: { current: '' },
         } as never);
-        expect(converted).toContain('--[[@as integer]]');
+        expect(converted).not.toContain('--[[@as integer]]');
     });
 
     it('keeps Zinc library variables local unless explicitly exported', () => {
