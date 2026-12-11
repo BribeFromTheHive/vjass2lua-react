@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { alignSourceLines } from '../src/editor/sourceAlignment.ts';
+import { compileSource } from '../src/parsing-modules/compiler.ts';
 
 describe('source and output line alignment', () => {
     it('matches equivalent code after generated annotations shift output lines', () => {
@@ -60,5 +62,35 @@ end
 
         expect(alignment.sourceToOutput[1]).toBe(2);
         expect(alignment.sourceToOutput[2]).toBe(3);
+    });
+
+    it('anchors same-named methods to the struct they belong to', () => {
+        const alignment = alignSourceLines(
+            'struct first\n    method remove takes nothing returns nothing\n    endmethod\nendstruct\nstruct projectilegroup\n    method remove takes nothing returns nothing\n        local integer indexOfLast = 0\n    endmethod\nendstruct',
+            'first = Struct()\nfunction first:remove()\nend\nprojectilegroup = Struct()\nfunction projectilegroup:remove()\nlocal indexOfLast = 0 ---@type integer\nend',
+        );
+
+        expect(alignment.sourceToOutput[5]).toBe(5);
+        expect(alignment.sourceToOutput[6]).toBe(6);
+    });
+
+    it('keeps Custom Projectiles remove-body lines aligned with generated Lua', () => {
+        const source = readFileSync('benchmarks/vJass/CustomProjectiles.j', 'utf8');
+        const vector = readFileSync('benchmarks/vJass/dependencies/vector.j', 'utf8');
+        const result = compileSource(source, { includeEmmy: true, preserveAssignmentAlignment: true, useAlias: true }, [vector]);
+        const sourceLines = source.split(/\r?\n/u);
+        const outputLines = result.code.split(/\r?\n/u);
+        const alignment = alignSourceLines(source, result.code);
+        const sourceMethod = sourceLines.findIndex((line) => /method\s+remove\b/iu.test(line));
+        const outputMethod = outputLines.findIndex((line) => /^function\s+projectilegroup:remove\b/u.test(line.trim()));
+        const sourceCondition = sourceLines.findIndex((line) => /if\s+indexOfLast\s*<\s*1\s+then/iu.test(line));
+        const outputCondition = outputLines.findIndex((line) => /^if\s+indexOfLast\s*<\s*1\s+then/iu.test(line.trim()));
+
+        expect(sourceMethod).toBeGreaterThanOrEqual(0);
+        expect(outputMethod).toBeGreaterThanOrEqual(0);
+        expect(sourceCondition).toBeGreaterThanOrEqual(0);
+        expect(outputCondition).toBeGreaterThanOrEqual(0);
+        expect(alignment.sourceToOutput[sourceMethod]).toBe(outputMethod + 1);
+        expect(alignment.sourceToOutput[sourceCondition]).toBe(outputCondition + 1);
     });
 });
