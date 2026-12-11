@@ -41,7 +41,8 @@ const formatOutput = (code: string, config: ConfigContextType['config']) => {
     if (config.deleteComments || config.includeEmmy === false) {
         output = scanSource(output, 'lua').filter((token) => {
             if (token.kind !== 'comment') return false;
-            return token.text.startsWith('---@') ? config.includeEmmy === false : config.deleteComments;
+            const isEmmyAnnotation = token.text.startsWith('---@') || token.text.startsWith('--[[@');
+            return isEmmyAnnotation ? config.includeEmmy === false : config.deleteComments;
         }).reduceRight((code, { start, end }) => {
             while (code[start - 1] === ' ' || code[start - 1] === '\t') start--;
             return code.slice(0, start) + code.slice(end);

@@ -19,7 +19,8 @@ type ScrollLink = {
 };
 
 const options = { selectOnLineNumbers: true, roundedSelection: false, readOnly: false,
-    cursorStyle: 'line', automaticLayout: true } as const;
+    cursorStyle: 'line', automaticLayout: true, autoIndent: 'advanced', tabSize: 4,
+    insertSpaces: true, detectIndentation: false, tabFocusMode: false } as const;
 
 function EditorPane({ language, tab, scrollLink }: { language: EditorTab['language']; tab?: EditorTab; scrollLink: MutableRefObject<ScrollLink> }) {
     const context = useContext(ConfigContext);
@@ -126,6 +127,14 @@ function EditorPane({ language, tab, scrollLink }: { language: EditorTab['langua
                         editor.onDidChangeModelContent((change) => {
                             updateApiHighlights();
                             if (change.isFlush) return;
+                            if (language === 'jass' && change.changes.some(({ text }) => text === '}')) {
+                                const position = editor.getPosition();
+                                const model = editor.getModel();
+                                if (position && model && /^\s*\}\s*$/u.test(model.getLineContent(position.lineNumber)) &&
+                                    model.getLineFirstNonWhitespaceColumn(position.lineNumber) > 1) {
+                                    editor.trigger('electric-outdent', 'editor.action.outdentLines', null);
+                                }
+                            }
                             const source = editor.getValue(); updateDiagnostics(source);
                             const ctx = currentContext.current;
                             if (language === 'jass' && source !== ctx.codeInput) {

@@ -140,23 +140,40 @@ const splitTopLevel = (source: string) => {
     return result.filter(Boolean);
 };
 
-const stripZincBlockComments = (source: string) => {
+const preserveZincBlockComments = (source: string) => {
     let inZinc = false;
-    return scanSource(source)
-        .filter((token) => {
-            if (token.kind !== 'comment') return false;
-            const text = token.text.trim();
-            if (text === '//! zinc' || text === '--! zinc') inZinc = true;
-            if (text === '//! endzinc' || text === '--! endzinc') inZinc = false;
-            return inZinc && text.startsWith('/*');
-        })
-        .reduceRight((code, { start, end, text }) =>
-            code.slice(0, start) + ' ' + '\n'.repeat(text.split('\n').length - 1) + code.slice(end), source);
+    const replacements: Array<{ start: number; end: number; text: string }> = [];
+    for (const token of scanSource(source)) {
+        if (token.kind !== 'comment') continue;
+        const text = token.text.trim();
+        if (text === '//! zinc' || text === '--! zinc') { inZinc = true; continue; }
+        if (text === '//! endzinc' || text === '--! endzinc') { inZinc = false; continue; }
+        if (!inZinc || !token.text.startsWith('/*')) continue;
+
+        // Zinc block comments are documentation, not syntax. Lower each visual
+        // line to a Lua/JASS line comment so tables and ASCII diagrams survive.
+        // If code follows the closing */ on the same line, move it below the
+        // preserved comment block so it is not swallowed by the // marker.
+        const newline = source.indexOf('\n', token.end);
+        const lineEnd = newline < 0 ? source.length : newline;
+        const lineStart = source.lastIndexOf('\n', token.start - 1) + 1;
+        const prefix = source.slice(lineStart, token.start);
+        const suffix = source.slice(token.end, lineEnd);
+        const commentLines = token.text.slice(2, token.text.endsWith('*/') ? -2 : undefined).split(/\r\n|\n|\r/u);
+        const preserved = commentLines.map((line) => `//${line}`).join('\n');
+        replacements.push({
+            start: token.start,
+            end: token.end,
+            text: (prefix.trim() ? '\n' : '') + preserved + (suffix.trim() ? '\n' : ''),
+        });
+    }
+    return replacements.reduceRight((result, replacement) =>
+        result.slice(0, replacement.start) + replacement.text + result.slice(replacement.end), source);
 };
 
 /** Lowers the common brace-based Zinc subset into JASS before AST construction. */
 export const lowerZincBlocks = (source: string): ZincLoweringResult => {
-    const rawLines = stripZincBlockComments(source).split(/\r?\n/u);
+    const rawLines = preserveZincBlockComments(source).split(/\r?\n/u);
     const lines: string[] = [];
     for (let index = 0; index < rawLines.length; index += 1) {
         let line = rawLines[index];
@@ -226,7 +243,7 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
             pendingDeclarationType = trimmed;
             continue;
         }
-        if (pendingDeclarationType) {
+        if (pendingDeclarationType && !trimmed.startsWith('//')) {
             codeLine = `${pendingDeclarationType} ${trimmed}`;
             if (trimmed.endsWith(';')) pendingDeclarationType = undefined;
         }
@@ -434,8 +451,25 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
                     const flags = tokens.slice(0, modifiers).map((token) => token.text);
                     const visibility = flags.includes('public') ? 'public' : 'private';
                     const constant = flags.includes('constant') ? ' constant' : '';
+                    const commentStart = scanSource(header).find((token) => token.kind === 'comment')?.start ?? header.length;
+                    const declarators = splitTopLevel(header.slice(type.end, commentStart));
+                    const parsedDeclarators = declarators.map((declarator) => {
+                        const declarationTokens = scanSource(declarator).filter((token) => token.kind !== 'comment');
+                        const variable = declarationTokens[0];
+                        const assignment = declarationTokens.find((token) => token.text === '=');
+                        return {
+                            declarator,
+                            variable,
+                            assignment,
+                            isArray: isArrayDeclarator(declarationTokens, 0),
+                        };
+                    });
                     emit('globals');
-                    for (const declaration of splitTopLevel(header.slice(type.end))) {
+                    const canGroup = parsedDeclarators.length > 1 && parsedDeclarators.every(({ variable, assignment, isArray }) =>
+                        variable?.kind === 'word' && assignment && !isArray);
+                    if (canGroup) {
+                        emit(`${visibility}${constant} ${convertType(type.text)} ${parsedDeclarators.map(({ declarator }) => lowerExpression(declarator)).join(', ')}`);
+                    } else for (const declaration of declarators) {
                         const declarationTokens = scanSource(declaration);
                         const declarator = isArrayDeclarator(declarationTokens, 0)
                             ? `array ${declarationTokens[0].text}${declaration.slice(declarationTokens[2].end)}`

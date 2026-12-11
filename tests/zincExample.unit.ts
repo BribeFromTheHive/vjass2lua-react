@@ -40,7 +40,43 @@ describe('Zinc example benchmark', () => {
         expect(result.code).toContain('if retrofade.CamCheck(x, y) then');
         expect(result.code).toContain("vJass.implement('RetroTimerModule', 'RetroFade_', retrofade)");
         expect(result.code).toContain("Require('Init vJass Libraries'); onInit()");
+        expect(result.code).toContain('Your fog settings');
+        expect(result.code).toContain('Fog type');
+        expect(result.code).toContain('Z-Start');
+        expect(result.code).toContain('Allowed values');
+        expect(result.code).toContain('---------------------------------------------------------------------------------------');
         expect(result.code).not.toContain('local thistype');
+    });
+
+    it('keeps grouped Zinc assignments and annotates each value for LuaLS', () => {
+        const groupedSource = [
+            '//! zinc',
+            'library GroupedValues {',
+            '    private constant integer x = 1, y = 2;',
+            '}',
+            '//! endzinc',
+        ].join('\n');
+        const result = compileSource(groupedSource, { includeEmmy: true });
+
+        expect(result.diagnostics).toEqual([]);
+        expect(result.code).toContain('local x, y = 1 --[[@as integer]], 2 --[[@as integer]]');
+        expect(() => luaparse.parse(result.code, { luaVersion: '5.2' })).not.toThrow();
+
+        const converted = transcompile(groupedSource, {
+            spacing: 4,
+            config: {
+                commentDebug: true,
+                deleteComments: true,
+                includeEmmy: true,
+                shouldDeleteLineBreaks: false,
+                avoidRepeatUntil: false,
+                deleteNatives: true,
+                useAlias: false,
+            },
+            isConverted: { current: false },
+            prevText: { current: '' },
+        } as never);
+        expect(converted).toContain('--[[@as integer]]');
     });
 
     it('keeps Zinc library variables local unless explicitly exported', () => {

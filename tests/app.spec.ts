@@ -412,6 +412,24 @@ test('renders a usable Monaco editing surface', async ({ page }) => {
     await expect(page.getByTestId('jass-editor').locator('.view-lines')).toBeVisible();
 });
 
+test('auto-indents vJASS braces and outdents the closing brace', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await editor(page).focus();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('library Probe {');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('call Foo()');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('}');
+    await page.keyboard.press('Control+A');
+    await page.keyboard.press('Control+C');
+
+    const copiedSource = await page.evaluate(() => navigator.clipboard.readText());
+    const normalizedSource = copiedSource.replace(/\r\n?/gu, '\n');
+    expect(normalizedSource).toContain('library Probe {\n    call Foo()');
+    expect(normalizedSource).toContain('\n}');
+});
+
 test('highlights Warcraft API names, Blizzard helpers, types, and globals distinctly', async ({ page }) => {
     await replaceEditorText(page, `function HighlightProbe takes unit whichUnit returns boolean
     call DebugS("probe")

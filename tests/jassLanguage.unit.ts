@@ -26,6 +26,7 @@ describe('vJASS syntax highlighting', () => {
         let provider: import('monaco-editor').languages.TokensProvider | undefined;
         let theme: { rules: Array<{ token: string; foreground: string }> } | undefined;
         const languages = {
+            IndentAction: { Indent: 1, Outdent: 3 },
             getLanguages: () => [],
             register: vi.fn(),
             setTokensProvider: (_id: string, value: NonNullable<typeof provider>) => { provider = value; return { dispose: vi.fn() }; },

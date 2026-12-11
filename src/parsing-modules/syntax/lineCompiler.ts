@@ -33,6 +33,27 @@ export const jassArrayInitializer = (type: string) => {
 
 const codeTokens = (line: string) => scanSource(line).filter((token) => token.kind !== 'comment');
 
+const splitTopLevelValues = (source: string) => {
+    const values: string[] = [];
+    let cursor = 0;
+    let depth = 0;
+    for (const token of codeTokens(source)) {
+        if (['(', '[', '{'].includes(token.text)) depth++;
+        if ([')', ']', '}'].includes(token.text)) depth--;
+        if (token.text === ',' && depth === 0) {
+            values.push(source.slice(cursor, token.start).trim());
+            cursor = token.end;
+        }
+    }
+    values.push(source.slice(cursor).trim());
+    return values.filter(Boolean);
+};
+
+const withoutTrailingComment = (source: string) => {
+    const comment = scanSource(source).find((token) => token.kind === 'comment');
+    return comment ? source.slice(0, comment.start).trimEnd() : source.trimEnd();
+};
+
 const replaceTokenText = (
     source: string,
     replacements: Array<[number, number, string]>,
@@ -270,6 +291,44 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             const name = nameToken?.text;
             if (name) {
                 const assignment = tokens.find((token) => token.text === '=');
+                const declarationGroups = splitTopLevelValues(withoutTrailingComment(codeLine.slice(nameToken.start)))
+                    .map((item) => {
+                        const itemTokens = codeTokens(item);
+                        const itemName = itemTokens[0];
+                        const itemAssignment = itemTokens.find((token) => token.text === '=');
+                        return {
+                            name: itemName?.kind === 'word' ? itemName.text : undefined,
+                            assignment: itemAssignment,
+                            value: itemAssignment ? item.slice(itemAssignment.end).trim() : undefined,
+                        };
+                    });
+                const completeGroups = declarationGroups.flatMap((item) =>
+                    item.name && item.assignment && item.value ? [{ ...item, name: item.name, value: item.value }] : [],
+                );
+                if (completeGroups.length > 1 && completeGroups.length === declarationGroups.length) {
+                    completeGroups.forEach((item) => {
+                        if (declaration === 'integer') integerNames.add(item.name);
+                        if (declaration === 'string') stringNames.add(item.name);
+                    });
+                    const leftHandSide = `${visibility ? 'local ' : ''}${completeGroups.map((item) => item.name).join(', ')}`;
+                    const assignmentGap = options.preserveAssignmentAlignment
+                        ? ' '.repeat(Math.max(1, (assignment?.start ?? nameToken.start) - leftHandSide.length)) : ' ';
+                    const typeAnnotation = options.includeEmmy ? ` --[[@as ${convertJASSTypeToLua(declaration)}]]` : '';
+                    const values = completeGroups.map((item) =>
+                        `${expression(item.value, declaration === 'integer', declaration === 'string', stringNames)}${typeAnnotation}`,
+                    );
+                    emit(`${leftHandSide}${assignmentGap}= ${values.join(', ')}`, 0);
+                    if (visibility === 'public' && options.publicPrefix) {
+                        for (const item of completeGroups) {
+                            const key = options.publicPrefixExpression
+                                ? `${options.publicPrefixExpression}${item.name}'`
+                                : `'${options.publicPrefix}${item.name}'`;
+                            if (constant) emit(`_G[${key}] = ${item.name}`, 0);
+                            else emit(`GlobalRemap(${key}, function() return ${item.name} end, function(value) ${item.name} = value end)`, 0);
+                        }
+                    }
+                    continue;
+                }
                 if (declaration === 'integer') integerNames.add(name);
                 if (declaration === 'string') stringNames.add(name);
                 const hasInitializer = Boolean(assignment) || isArray;

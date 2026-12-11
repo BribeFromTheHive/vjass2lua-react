@@ -115,6 +115,26 @@ export const registerJassLanguage = (monaco: typeof import('monaco-editor')) => 
             { open: '[', close: ']' },
             { open: '"', close: '"' },
         ],
+        surroundingPairs: [
+            { open: '(', close: ')' },
+            { open: '[', close: ']' },
+            { open: '{', close: '}' },
+            { open: '"', close: '"' },
+        ],
+        indentationRules: {
+            increaseIndentPattern: /^\s*(?:.*\{\s*|(?:library|scope|struct|module|interface|globals|function|method|loop)\b.*|if\b.*\bthen\s*)$/i,
+            decreaseIndentPattern: /^\s*(?:\}|end(?:function|method|struct|module|interface|library|scope|globals|loop)|endif|else|elseif\b).*$/i,
+        },
+        onEnterRules: [
+            {
+                beforeText: /^.*\{\s*$/,
+                action: { indentAction: monaco.languages.IndentAction.Indent },
+            },
+            {
+                beforeText: /^\s*(?:endfunction|endmethod|endstruct|endmodule|endinterface|endlibrary|endscope|endglobals|endloop|endif|else|elseif\b).*$/i,
+                action: { indentAction: monaco.languages.IndentAction.Outdent },
+            },
+        ],
     });
     registered = true;
 };
