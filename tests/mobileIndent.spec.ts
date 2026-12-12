@@ -170,6 +170,40 @@ test('mobile horizontal scrolling follows typing and remains manually scrollable
     await expect.poll(() => scrollbar.evaluate((element) => Number.parseFloat((element as HTMLElement).style.left ?? '0'))).toBeGreaterThan(0);
 });
 
+test('mobile vertical scrollbar thumb can be dragged through the document smoothly', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto('/');
+    const editor = page.getByTestId('jass-editor');
+    await replaceEditorText(page, inputFor(editor), [
+        'function LongMobileExample takes nothing returns nothing',
+        ...Array.from({ length: 100 }, (_, index) => `    call BJDebugMsg("row ${index}")`),
+        'endfunction',
+    ].join('\n'));
+    await page.keyboard.press('Control+Home');
+    const monaco = editor.locator('.monaco-editor');
+    const slider = monaco.locator('.scrollbar.vertical .slider');
+    const scrollbar = monaco.locator('.scrollbar.vertical');
+    await expect(monaco.locator('.view-line').filter({ hasText: 'row 99' })).toHaveCount(0);
+    const trackBounds = await scrollbar.boundingBox();
+    const thumbBounds = await slider.boundingBox();
+    if (!trackBounds || !thumbBounds) throw new Error('Monaco vertical scrollbar is not visible.');
+    const cdp = await page.context().newCDPSession(page);
+    const x = thumbBounds.x + thumbBounds.width / 2;
+    let y = thumbBounds.y + thumbBounds.height / 2;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+    const positions: number[] = [];
+    for (const fraction of [0.2, 0.35, 0.5]) {
+        y = trackBounds.y + trackBounds.height * fraction;
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y, id: 1 }] });
+        await page.waitForTimeout(80);
+        positions.push(Number.parseFloat(await slider.evaluate((element) => (element as HTMLElement).style.top)));
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    expect(positions[0]).toBeGreaterThan(0);
+    expect(positions[0]).toBeLessThan(positions[2]);
+    expect(positions[2]).toBeLessThan(trackBounds.height * 0.75);
+});
+
 test('removed Zinc directives receive source-only gutter indicators', async ({ page }) => {
     await page.goto('/');
     const source = page.getByTestId('jass-editor').locator('.monaco-editor textarea.inputarea');

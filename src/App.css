@@ -85,6 +85,8 @@
 }
 
 @media (max-width: 700px) {
+    .editor-shell .monaco-editor .decorationsOverviewRuler { pointer-events: none; }
+    .editor-shell .monaco-editor .scrollbar.vertical { touch-action: none; }
     #root { padding: 0.5rem; }
     .app-header { gap: .65rem; padding: .7rem .75rem; }
     .app-header p { font-size: .8rem; }

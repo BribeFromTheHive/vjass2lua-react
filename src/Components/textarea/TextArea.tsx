@@ -113,6 +113,55 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                     onMount={(editor, monaco) => {
                         editorRef.current = editor;
                         updateSemanticMarkers();
+                        const editorNode = editor.getDomNode();
+                        let verticalTouchDrag: { startY: number; startThumbTop: number; thumbTravel: number; maxScrollTop: number } | undefined;
+                        const onVerticalScrollbarTouchStart = (event: TouchEvent) => {
+                            const target = event.target;
+                            if (!(target instanceof Element) || !editorNode?.contains(target)) return;
+                            const touch = event.touches[0];
+                            if (!touch) return;
+                            const scrollbar = target.closest<HTMLElement>('.scrollbar.vertical') ??
+                                [...editorNode.querySelectorAll<HTMLElement>('.scrollbar.vertical')].find((candidate) => {
+                                    const bounds = candidate.getBoundingClientRect();
+                                    return touch.clientX >= bounds.left && touch.clientX <= bounds.right &&
+                                        touch.clientY >= bounds.top && touch.clientY <= bounds.bottom;
+                                });
+                            const slider = scrollbar?.querySelector<HTMLElement>('.slider');
+                            if (!slider || !scrollbar) return;
+                            const trackBounds = scrollbar.getBoundingClientRect();
+                            const thumbBounds = slider.getBoundingClientRect();
+                            const thumbTravel = Math.max(0, trackBounds.height - thumbBounds.height);
+                            const maxScrollTop = Math.max(0, editor.getScrollHeight() - editor.getLayoutInfo().height);
+                            if (!thumbTravel || !maxScrollTop) return;
+                            verticalTouchDrag = {
+                                startY: touch.clientY,
+                                startThumbTop: thumbBounds.top - trackBounds.top,
+                                thumbTravel,
+                                maxScrollTop,
+                            };
+                        };
+                        const onVerticalScrollbarTouchMove = (event: TouchEvent) => {
+                            const drag = verticalTouchDrag;
+                            const touch = event.touches[0];
+                            if (!drag || !touch) return;
+                            event.preventDefault();
+                            event.stopImmediatePropagation();
+                            const thumbTop = Math.min(drag.thumbTravel, Math.max(0, drag.startThumbTop + touch.clientY - drag.startY));
+                            editor.setScrollTop(thumbTop / drag.thumbTravel * drag.maxScrollTop);
+                        };
+                        const endVerticalScrollbarTouch = () => { verticalTouchDrag = undefined; };
+                        if (editorNode) {
+                            document.addEventListener('touchstart', onVerticalScrollbarTouchStart, { capture: true, passive: true });
+                            document.addEventListener('touchmove', onVerticalScrollbarTouchMove, { capture: true, passive: false });
+                            document.addEventListener('touchend', endVerticalScrollbarTouch, true);
+                            document.addEventListener('touchcancel', endVerticalScrollbarTouch, true);
+                            editor.onDidDispose(() => {
+                                document.removeEventListener('touchstart', onVerticalScrollbarTouchStart, true);
+                                document.removeEventListener('touchmove', onVerticalScrollbarTouchMove, true);
+                                document.removeEventListener('touchend', endVerticalScrollbarTouch, true);
+                                document.removeEventListener('touchcancel', endVerticalScrollbarTouch, true);
+                            });
+                        }
                         editor.onDidLayoutChange(updateSemanticMarkers);
                         editor.onDidChangeConfiguration(updateSemanticMarkers);
                         editor.onDidScrollChange(updateSemanticMarkers);
