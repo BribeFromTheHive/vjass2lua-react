@@ -123,9 +123,12 @@ export const lowerBlockComments = (source: string) => scanSource(source)
         const suffix = source.slice(token.end, lineEnd);
         const before = prefix.trim();
         const after = suffix.trim();
+        const libraryHeader = before && after &&
+            /^\s*(?:(?:private|public)\s+)?(?:library|scope)\s+\w+\s*$/iu.test(prefix) &&
+            /^(?:requires|needs|uses)\b/iu.test(after);
         // A comment embedded between expression tokens is stripped for parsing;
         // inserting marker lines there would split a single expression.
-        if (before && after) return output.slice(0, token.start) + ' ' + output.slice(token.end);
+        if (before && after && !libraryHeader) return output.slice(0, token.start) + ' ' + output.slice(token.end);
 
         const body = token.text.slice(2, token.text.endsWith('*/') ? -2 : undefined);
         const bodyLines = body.split(/\r\n|\n|\r/u);
@@ -142,13 +145,18 @@ export const lowerBlockComments = (source: string) => scanSource(source)
             bodyLines[0] = bodyLines[0].replace(/^[ \t]{2}/u, '');
         }
         const markers = [
-            before
+            before && !libraryHeader
                 ? `//__VJASS2LUA_BLOCK_OPEN_INLINE__${encodedMetadata({ gap: inlineGap, equals, bodyStartsNewLine })}`
                 : `//__VJASS2LUA_BLOCK_OPEN_STANDALONE__${encodedMetadata({ indent, equals, bodyStartsNewLine })}`,
             ...bodyLines.map((line) => `//__VJASS2LUA_BLOCK_LINE__${encodeURIComponent(line)}`),
             `//__VJASS2LUA_BLOCK_CLOSE__${encodedMetadata({ separate: hasSeparateCloseLine, indent: closeIndent })}`,
-            ...(after ? [`//__VJASS2LUA_BLOCK_SUFFIX__${encodedMetadata({ gap: suffixGap })}`] : []),
+            ...(after && !libraryHeader ? [`//__VJASS2LUA_BLOCK_SUFFIX__${encodedMetadata({ gap: suffixGap })}`] : []),
         ].join('\n');
+        if (libraryHeader) {
+            const requirementGap = '//__VJASS2LUA_LIBRARY_REQUIREMENTS_GAP__';
+            const replacementEnd = lineEnd < 0 ? source.length : lineEnd;
+            return output.slice(0, token.start) + suffix + '\n' + markers + '\n' + requirementGap + output.slice(replacementEnd);
+        }
         const replacement = (before ? '\n' : '') + markers + (after ? '\n' : '');
         return output.slice(0, token.start) + replacement + output.slice(token.end);
     }, source);

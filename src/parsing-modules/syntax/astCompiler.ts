@@ -540,11 +540,13 @@ const renderNode = (
         const qualifiedName = `${context.qualifiedPrefix ?? ''}${metadata.name}`;
         const qualifiedPrefix = `${qualifiedName}${words(node.header)[0] === 'public' ? '_' : '__'}`;
         const requirements = metadata.requirements.map((requirement) =>
-            `${spacing}Require${requirement.optional ? '.optional' : ''} '${requirement.name}'`,
+            `Require${requirement.optional ? '.optional' : ''} '${requirement.name}'`,
         );
+        const requirementGapIndex = program.source.indexOf('//__VJASS2LUA_LIBRARY_REQUIREMENTS_GAP__', node.bodyLocation.start);
+        const requirementsAtSourceGap = requirementGapIndex >= 0 && requirementGapIndex < node.bodyLocation.end;
         const headerLines = [
             `OnInit(${node.kind === 'library' ? `'${metadata.name}', ` : ''}function()`,
-            ...requirements,
+            ...(requirementsAtSourceGap ? [] : requirements.map((line) => spacing + line)),
         ];
         const libraryFlag = `LIBRARY_${metadata.name}`;
         if (node.kind === 'library' && options.referencedLibraryFlags?.has(libraryFlag)) {
@@ -567,7 +569,7 @@ const renderNode = (
                 !following;
         });
         headerLines.push(...scopeConstants(ownSource, qualifiedName, requiresPublicPrefix).map((line) => spacing + line));
-        const body = renderChildren(program, node.children, {
+        const renderedBody = renderChildren(program, node.children, {
             ...context,
             // The OnInit wrapper is a compiler detail. Keep resources at the
             // indentation level they used in the source library body instead
@@ -583,6 +585,10 @@ const renderNode = (
             qualifiedPrefix,
             publicPrefix: `${qualifiedName}_`,
         }, options, node.bodyLocation.end, node.bodyLocation.start);
+        const body = requirementsAtSourceGap
+            ? renderedBody.replace(/^(\s*)--__VJASS2LUA_LIBRARY_REQUIREMENTS_GAP__\s*$/mu,
+                (_marker, indent: string) => requirements.map((line) => `${indent}${spacing}${line}`).join('\n'))
+            : renderedBody;
         const initializer = metadata.initializer
             ? `Require('Init vJass ${node.kind === 'library' ? 'Libraries' : 'Scopes'}'); ${metadata.initializer}()`
             : '';

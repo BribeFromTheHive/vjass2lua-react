@@ -30,3 +30,26 @@ it.each(examples)('converts the full $name example to parseable Lua', ({ source 
         throw new Error(`${String(error)}\n${excerpt}`);
     }
 });
+
+it('preserves the Table header documentation and places dependency Require calls after it', () => {
+    const tableSource = examples.find(({ name }) => name === 'Table')!.source;
+    const result = compileSource(tableSource);
+    const output = result.code;
+    const onInit = output.indexOf("OnInit('Table', function()");
+    const commentBody = output.indexOf('One map, one hashtable, one Table struct.');
+    const commentStart = output.lastIndexOf('--[', commentBody);
+    const delimiter = output.slice(commentStart).match(/^--\[(=*)\[/u)?.[1] ?? '';
+    const commentEnd = output.indexOf(`]${delimiter}]`, commentBody);
+    const firstRequirement = output.indexOf("Require.optional 'Table5BC'");
+    const secondRequirement = output.indexOf("Require.optional 'TableVBC'");
+
+    expect(result.processor).toBe('ast');
+    expect(result.fatalDiagnostics).toEqual([]);
+    expect(onInit).toBeGreaterThanOrEqual(0);
+    expect(commentStart).toBeGreaterThan(onInit);
+    expect(commentBody).toBeGreaterThan(commentStart);
+    expect(commentEnd).toBeGreaterThan(commentBody);
+    expect(firstRequirement).toBeGreaterThan(commentEnd);
+    expect(secondRequirement).toBeGreaterThan(firstRequirement);
+    expect(output).not.toContain('__VJASS2LUA_LIBRARY_REQUIREMENTS_GAP__');
+});

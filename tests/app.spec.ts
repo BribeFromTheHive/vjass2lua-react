@@ -74,6 +74,17 @@ for (const [name, resource, optional] of [
         await expect(page.getByRole('status')).toHaveText(`Converted ${resource} to Lua.${optional}`);
         await expect(page.getByTestId('jass-editor')).toHaveAttribute('data-language', 'jass');
         await expect(page.getByTestId('lua-editor').locator('.monaco-editor')).toBeVisible();
+        if (name === 'Table') {
+            const luaEditor = page.getByTestId('lua-editor').locator('.monaco-editor');
+            await expect(luaEditor.locator('.view-lines')).toContainText('One map, one hashtable, one Table struct.');
+            await page.screenshot({ path: 'test-results/table-header-comment.png' });
+            await luaEditor.locator('textarea.inputarea').focus();
+            await page.keyboard.press('Control+f');
+            await page.keyboard.insertText("Require.optional 'Table5BC'");
+            await page.keyboard.press('Escape');
+            await expect(luaEditor.locator('.view-line').filter({ hasText: "Require.optional 'Table5BC'" })).toBeVisible();
+            await page.screenshot({ path: 'test-results/table-header-requirements.png' });
+        }
         const convert = page.locator('.conversion-mode-action');
         await expect(convert).not.toHaveClass(/btn-recommended/);
         await page.getByRole('tab', { name: resource + '.j', exact: true }).click();
