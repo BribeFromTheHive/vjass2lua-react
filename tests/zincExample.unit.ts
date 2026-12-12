@@ -47,6 +47,9 @@ describe('Zinc example benchmark', () => {
         const handlerRange = alignment.semanticRanges.find((range) => range.kind === 'method' && range.name === 'handler');
         expect(structRange).toMatchObject({ sourceStartLine: structLine + 1, outputEndLine: expect.any(Number) });
         expect(structRange!.outputEndLine - structRange!.outputStartLine).toBe(1);
+        expect(sourceLines[structLine - 1].trim()).toBe('');
+        expect(outputLines[structRange!.outputStartLine - 2]).toBe('');
+        expect(outputLines[structRange!.outputStartLine - 3]).not.toBe('');
         expect(handlerRange).toMatchObject({ sourceStartLine: handlerLine + 1 });
         expect(outputLines[handlerRange!.outputStartLine - 1]).toContain('---@return boolean');
         expect(outputLines[handlerRange!.outputStartLine]).toContain('function retrofade.handler()');

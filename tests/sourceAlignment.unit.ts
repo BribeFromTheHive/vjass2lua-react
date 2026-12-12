@@ -84,6 +84,41 @@ describe('source and output line alignment', () => {
         expect(output.split('\n')[libraryAnchor!.outputLine - 1]).toContain("OnInit('Demo'");
     });
 
+    it('maps public global aliases as one source declaration to two Lua lines', () => {
+        const source = [
+            'library Demo',
+            'globals',
+            '    public constant integer FILTER_ATTACK = 1',
+            'endglobals',
+            '    public struct retrofade',
+            '    endstruct',
+            'endlibrary',
+        ].join('\n');
+        const output = [
+            "OnInit('Demo', function()",
+            'local FILTER_ATTACK = 1',
+            "_G[SCOPE_PREFIX .. 'FILTER_ATTACK'] = FILTER_ATTACK",
+            'retrofade = Struct()',
+            "_G[SCOPE_PREFIX .. 'retrofade'] = retrofade",
+            'end)',
+        ].join('\n');
+        const alignment = alignSourceLines(source, output);
+        const range = alignment.semanticRanges.find((item) => item.kind === 'global' && item.name === 'filter_attack');
+        const structAnchor = alignment.semanticAnchors.find((item) => item.kind === 'struct' && item.id.startsWith('struct-retrofade-'));
+
+        expect(range).toMatchObject({
+            sourceStartLine: 3, sourceEndLine: 3,
+            outputStartLine: 2, outputEndLine: 3,
+            sourceMarkerStartLine: 3, sourceMarkerEndLine: 3,
+            outputMarkerStartLine: 2, outputMarkerEndLine: 3,
+        });
+        expect(alignment.sourceToOutput[2]).toBe(2);
+        expect(alignment.outputToSource[1]).toBe(3);
+        expect(alignment.outputToSource[2]).toBe(3);
+        expect(structAnchor?.outputLine).toBe(4);
+        expect(alignment.sourceToOutput[4]).toBe(structAnchor?.outputLine);
+    });
+
     it('marks removed Zinc boundary directives as source-only anchors', () => {
         const alignment = alignSourceLines('//! zinc\nlibrary Demo {\n}\n//! endzinc', 'OnInit(\'Demo\', function()\nend)');
         expect(alignment.semanticRanges.filter((range) => range.kind === 'directive').map((range) => range.name)).toEqual(['//! zinc', '//! endzinc']);

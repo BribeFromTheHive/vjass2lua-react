@@ -492,16 +492,28 @@ const renderChildren = (
     const spacing = ' '.repeat(options.spacing ?? 4);
     const output: string[] = [];
     let cursor = startPosition;
+    let hasPreviousChild = false;
     for (const child of children) {
         const gap = program.source.slice(cursor, child.location.start);
-        if (gap.trim()) output.push(indentCode(compileJassLines(gap, options), context.indent, spacing));
+        if (gap.trim()) {
+            const renderedGap = indentCode(compileJassLines(gap, options), context.indent, spacing)
+                .replace(/^(?:\r?\n)/u, '')
+                .replace(/(?:\r?\n)$/u, '');
+            if (renderedGap) output.push(renderedGap);
+        } else if (hasPreviousChild) {
+            const blankLines = Math.max(0, (gap.match(/\r?\n/gu)?.length ?? 0) - 1);
+            for (let blank = 0; blank < blankLines; blank += 1) output.push('');
+        }
         const rendered = renderNode(program, child, context, options);
-        if (rendered) output.push(rendered);
+        if (rendered) {
+            output.push(rendered);
+            hasPreviousChild = true;
+        }
         cursor = child.location.end;
     }
     const tail = program.source.slice(cursor, endPosition);
     if (tail.trim()) output.push(indentCode(compileJassLines(tail, options), context.indent, spacing));
-    return output.filter(Boolean).join('\n').trimEnd();
+    return output.join('\n').trimEnd();
 };
 
 const renderNode = (

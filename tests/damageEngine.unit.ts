@@ -62,6 +62,18 @@ describe('DamageEngine benchmark', () => {
         expect(alignment.semanticRanges).toContainEqual(expect.objectContaining({
             kind: 'globals', sourceStartLine: damageGlobalsIndex + 1, sourceMarker: true, outputMarker: false,
         }));
+        for (const name of ['FILTER_ATTACK', 'FILTER_MELEE']) {
+            const sourceDeclaration = sourceLines.findIndex((line) => new RegExp(`^\\s*public constant integer ${name}\\b`, 'u').test(line));
+            const outputDeclaration = outputLines.findIndex((line) => new RegExp(`^\\s*local ${name}\\b`, 'u').test(line));
+            const range = alignment.semanticRanges.find((item) => item.kind === 'global' && item.name === name.toLowerCase());
+            expect(sourceDeclaration).toBeGreaterThanOrEqual(0);
+            expect(outputDeclaration).toBeGreaterThanOrEqual(0);
+            expect(range).toMatchObject({
+                sourceStartLine: sourceDeclaration + 1, sourceEndLine: sourceDeclaration + 1,
+                outputStartLine: outputDeclaration + 1, outputEndLine: outputDeclaration + 2,
+            });
+            expect(outputLines[outputDeclaration + 1]).toContain(`'${name}'`);
+        }
         const sourceCommentLine = sourceLines.findIndex((line) => line.includes('Map makers should probably'));
         const outputCommentLine = outputLines.findIndex((line) => line.includes('Map makers should probably'));
         expect(outputCommentLine).toBeGreaterThanOrEqual(0);

@@ -153,9 +153,10 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                                 })
                                 .sort((left, right) => Math.abs((sourceLanguage === 'jass' ? left.sourceLine : left.outputLine) - viewportCenterLine) -
                                     Math.abs((sourceLanguage === 'jass' ? right.sourceLine : right.outputLine) - viewportCenterLine))[0];
+                            const semanticAnchorTolerance = Math.max(3, Math.floor((visibleRange.endLineNumber - visibleRange.startLineNumber) / 4));
                             const nearbyAnchor = semanticAnchor && Math.abs(
                                 (sourceLanguage === 'jass' ? semanticAnchor.sourceLine : semanticAnchor.outputLine) - viewportCenterLine,
-                            ) <= 3 ? semanticAnchor : undefined;
+                            ) <= semanticAnchorTolerance ? semanticAnchor : undefined;
                             const sourceLine = nearbyAnchor
                                 ? sourceLanguage === 'jass' ? nearbyAnchor.sourceLine : nearbyAnchor.outputLine
                                 : viewportCenterLine;

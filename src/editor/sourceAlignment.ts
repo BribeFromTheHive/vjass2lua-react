@@ -19,7 +19,7 @@ export interface SemanticScrollAnchor {
 
 export interface SemanticSourceRange {
     id: string;
-    kind: 'function' | 'method' | 'library' | 'globals' | 'struct' | 'module' | 'directive';
+    kind: 'function' | 'method' | 'library' | 'globals' | 'global' | 'struct' | 'module' | 'directive';
     name: string;
     sourceStartLine: number;
     sourceEndLine: number;
@@ -411,6 +411,39 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
             semanticRanges.push({ id: `globals-${sourceIndex + 1}`, kind: 'globals', name: 'globals',
                 sourceStartLine: sourceIndex + 1, sourceEndLine: sourceIndex + 1,
                 outputStartLine: 1, outputEndLine: 1, sourceMarker: true, outputMarker: false });
+        }
+        const publicGlobal = sourceLines[sourceIndex].trim().match(
+            /^public\s+(?:(?:constant|readonly|static)\s+)*(?!(?:function|method|struct|module)\b)(?:[\w]+\s+)+(?:array\s+)?([\w$]+)\b/iu,
+        );
+        if (publicGlobal) {
+            const name = publicGlobal[1];
+            const escapedName = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+            const localDeclaration = new RegExp(`^local\\s+${escapedName}\\b`, 'iu');
+            const aliasDeclaration = new RegExp(
+                `^(?:_G\\[.*['"]${escapedName}['"].*\\]\\s*=\\s*${escapedName}\\b|GlobalRemap\\(.*['"]${escapedName}['"])`,
+                'iu',
+            );
+            const expectedOutput = (mappedSource[sourceIndex] ?? sourceIndex + 1) - 1;
+            const expansions = outputLines.flatMap((line, outputIndex) =>
+                localDeclaration.test(line.trim()) && outputLines[outputIndex + 1] && aliasDeclaration.test(outputLines[outputIndex + 1].trim())
+                    ? [{ outputIndex, aliasIndex: outputIndex + 1 }]
+                    : [],
+            );
+            const expansion = expansions.sort((left, right) =>
+                Math.abs(left.outputIndex - expectedOutput) - Math.abs(right.outputIndex - expectedOutput),
+            )[0];
+            if (expansion) {
+                semanticRanges.push({ id: `global-${name}-${sourceIndex + 1}`, kind: 'global', name: name.toLowerCase(),
+                    sourceStartLine: sourceIndex + 1, sourceEndLine: sourceIndex + 1,
+                    outputStartLine: expansion.outputIndex + 1, outputEndLine: expansion.aliasIndex + 1,
+                    sourceAnchorLine: sourceIndex + 1, outputAnchorLine: expansion.outputIndex + 1,
+                    sourceMarkerStartLine: sourceIndex + 1, sourceMarkerEndLine: sourceIndex + 1,
+                    outputMarkerStartLine: expansion.outputIndex + 1, outputMarkerEndLine: expansion.aliasIndex + 1,
+                    sourceMarker: true, outputMarker: true });
+                mappedSource[sourceIndex] = expansion.outputIndex + 1;
+                mappedOutput[expansion.outputIndex] = sourceIndex + 1;
+                mappedOutput[expansion.aliasIndex] = sourceIndex + 1;
+            }
         }
         const module = sourceLines[sourceIndex].trim().match(/^(?:module|implement)\s+(\w+)/iu);
         if (module) {
