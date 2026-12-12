@@ -126,6 +126,7 @@ test('semantic expansion ranges stay visible in stacked and side-by-side editor 
     const sourceMarker = page.getByTestId('semantic-mapping-jass').locator('.semantic-mapping-range');
     const luaMarker = page.getByTestId('semantic-mapping-lua').locator('.semantic-mapping-range');
     await expect(sourceMarker).toHaveCSS('pointer-events', 'none');
+    await expect(sourceMarker).toHaveCSS('left', '2px');
     await expect(luaMarker).toHaveCSS('pointer-events', 'none');
 
     const portraitOutput = await page.getByTestId('lua-editor').boundingBox();
@@ -140,6 +141,7 @@ test('semantic expansion ranges stay visible in stacked and side-by-side editor 
     expect(landscapeOutput.x).toBeGreaterThan(landscapeSource.x);
     await expect(sourceMarker).toBeVisible();
     await expect(luaMarker).toBeVisible();
+    await expect.poll(() => page.locator('.semantic-mapping-connectors .semantic-mapping-connector').count()).toBe(1);
 });
 
 test('library setup expansion and omitted globals delimiter get distinct semantic cues', async ({ page }) => {
@@ -178,4 +180,57 @@ test('mobile horizontal scrolling remains at the requested offset while typing',
     await expect.poll(() => source.evaluate((element) => (element as HTMLTextAreaElement).scrollLeft)).toBeGreaterThan(0);
     await page.waitForTimeout(100);
     expect(await source.evaluate((element) => (element as HTMLTextAreaElement).scrollLeft)).toBeGreaterThan(0);
+});
+
+test('removed Zinc directives receive source-only gutter indicators', async ({ page }) => {
+    await page.goto('/');
+    const source = page.getByTestId('jass-editor').locator('textarea.mobile-native-editor');
+    await source.fill(['//! zinc', 'library Demo {', '}', '//! endzinc'].join('\n'));
+    const directives = page.getByTestId('semantic-mapping-jass').locator('[data-range-id^="directive-"]');
+    await expect(directives).toHaveCount(2);
+    const ids = await directives.evaluateAll((elements) => elements.map((element) => (element as HTMLElement).dataset.rangeId));
+    for (const id of ids) await expect(page.getByTestId('semantic-mapping-lua').locator(`[data-range-id="${id}"]`)).toHaveCount(0);
+});
+
+test('retrofade struct and method indicators start on their semantic anchors', async ({ page }) => {
+    await page.goto('/');
+    const source = page.getByTestId('jass-editor').locator('textarea.mobile-native-editor');
+    await source.fill([
+        '//! zinc',
+        'library Demo {',
+        '    public struct retrofade [] {',
+        '',
+        '        private static method handler()-> boolean {',
+        '            if (!want && paused) {',
+        '                return false;',
+        '            }',
+        '            return true;',
+        '        }',
+        '    }',
+        '}',
+        '//! endzinc',
+    ].join('\n'));
+    const sourceStructMarker = page.getByTestId('semantic-mapping-jass').locator('[data-range-id^="struct-retrofade"]');
+    const luaStructMarker = page.getByTestId('semantic-mapping-lua').locator('[data-range-id^="struct-retrofade"]');
+    const sourceMethodMarker = page.getByTestId('semantic-mapping-jass').locator('[data-range-id^="method-handler"]');
+    const luaMethodMarker = page.getByTestId('semantic-mapping-lua').locator('[data-range-id^="method-handler"]');
+    await expect(sourceStructMarker).toHaveCount(1);
+    await expect(sourceMethodMarker).toHaveCount(1);
+    await expect(luaStructMarker).toHaveCount(1);
+    await expect(luaMethodMarker).toHaveCount(1);
+    const sourceStructLine = page.getByTestId('jass-editor').locator('.view-line').filter({ hasText: 'public struct retrofade' }).first();
+    const luaStructLine = page.getByTestId('lua-editor').locator('.view-line').filter({ hasText: 'retrofade = Struct()' }).first();
+    const sourceMethodLine = page.getByTestId('jass-editor').locator('.view-line').filter({ hasText: 'private static method handler' }).first();
+    const luaMethodLine = page.getByTestId('lua-editor').locator('.view-line').filter({ hasText: '---@return boolean' }).first();
+    const [sourceStructBox, sourceStructMark, luaStructBox, luaStructMark, sourceMethodBox, sourceMethodMark, luaMethodBox, luaMethodMark] = await Promise.all([
+        sourceStructLine.boundingBox(), sourceStructMarker.boundingBox(), luaStructLine.boundingBox(), luaStructMarker.boundingBox(),
+        sourceMethodLine.boundingBox(), sourceMethodMarker.boundingBox(), luaMethodLine.boundingBox(), luaMethodMarker.boundingBox(),
+    ]);
+    if (![sourceStructBox, sourceStructMark, luaStructBox, luaStructMark, sourceMethodBox, sourceMethodMark, luaMethodBox, luaMethodMark].every(Boolean)) {
+        throw new Error('Retrofade semantic anchors are not visible.');
+    }
+    expect(Math.abs(sourceStructMark!.y - sourceStructBox!.y)).toBeLessThan(3);
+    expect(Math.abs(luaStructMark!.y - luaStructBox!.y)).toBeLessThan(3);
+    expect(Math.abs(sourceMethodMark!.y - sourceMethodBox!.y)).toBeLessThan(3);
+    expect(Math.abs(luaMethodMark!.y - luaMethodBox!.y)).toBeLessThan(3);
 });

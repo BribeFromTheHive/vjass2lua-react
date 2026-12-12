@@ -26,6 +26,12 @@ describe('source and output line alignment', () => {
         }));
     });
 
+    it('marks removed Zinc boundary directives as source-only anchors', () => {
+        const alignment = alignSourceLines('//! zinc\nlibrary Demo {\n}\n//! endzinc', 'OnInit(\'Demo\', function()\nend)');
+        expect(alignment.semanticRanges.filter((range) => range.kind === 'directive').map((range) => range.name)).toEqual(['//! zinc', '//! endzinc']);
+        expect(alignment.semanticRanges.filter((range) => range.kind === 'directive').every((range) => range.sourceMarker && range.outputMarker === false)).toBe(true);
+    });
+
     it('anchors corresponding lines inside preserved vJASS block comments', () => {
         const source = [
             'function Run takes nothing returns nothing',

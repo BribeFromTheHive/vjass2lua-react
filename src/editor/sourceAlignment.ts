@@ -10,7 +10,7 @@ export interface SourceAlignment {
 
 export interface SemanticSourceRange {
     id: string;
-    kind: 'function' | 'method' | 'library' | 'globals' | 'struct';
+    kind: 'function' | 'method' | 'library' | 'globals' | 'struct' | 'directive';
     name: string;
     sourceStartLine: number;
     sourceEndLine: number;
@@ -364,6 +364,13 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
     const mappedOutput = outputToSource.slice(0, outputLines.length).map((line) => line + 1);
     const semanticRanges: SemanticSourceRange[] = [];
     for (let sourceIndex = 0; sourceIndex < sourceLines.length; sourceIndex += 1) {
+        const zincDirective = sourceLines[sourceIndex].trim().match(/^\/\/!\s*(zinc|endzinc)\b/iu);
+        if (zincDirective) {
+            semanticRanges.push({ id: `directive-${zincDirective[1].toLowerCase()}-${sourceIndex + 1}`, kind: 'directive',
+                name: `//! ${zincDirective[1].toLowerCase()}`, sourceStartLine: sourceIndex + 1, sourceEndLine: sourceIndex + 1,
+                outputStartLine: 1, outputEndLine: 1, sourceMarker: true, outputMarker: false });
+            continue;
+        }
         if (sourceCommentLines.has(sourceIndex)) continue;
         const library = sourceLines[sourceIndex].trim().match(/^(?:(?:private|public)\s+)?library\s+(\w+)/iu);
         if (library) {

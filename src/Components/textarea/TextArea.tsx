@@ -508,11 +508,76 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                         lineHeight: `${nativeTextMetrics.lineHeight}px` }}
                 />}
                 <div className={'semantic-mapping-gutter semantic-mapping-' + language} aria-hidden="true" data-testid={`semantic-mapping-${language}`}>
-                    {semanticMarkers.map((marker) => <span key={marker.id} className="semantic-mapping-range" title={`${marker.name} semantic mapping`} style={{ top: marker.top, height: marker.height }} />)}
+                    {semanticMarkers.map((marker) => <span key={marker.id} data-range-id={marker.id} className="semantic-mapping-range" title={`${marker.name} semantic mapping`} style={{ top: marker.top, height: marker.height }} />)}
                 </div>
             </div>
         </div>
     </section>;
+}
+
+function SemanticMappingConnectors({ alignment }: { alignment?: SourceAlignment }) {
+    const [geometry, setGeometry] = useState<{ width: number; height: number; paths: Array<{ id: string; d: string }> }>({ width: 0, height: 0, paths: [] });
+    useEffect(() => {
+        const workspace = document.querySelector<HTMLElement>('.editor-workspace');
+        if (!workspace) return;
+        let frame = 0;
+        const update = () => {
+            if (frame) return;
+            frame = window.requestAnimationFrame(() => {
+                frame = 0;
+                const bounds = workspace.getBoundingClientRect();
+                const sourcePane = workspace.querySelector<HTMLElement>('[data-testid="jass-editor"] .editor-mount');
+                const outputPane = workspace.querySelector<HTMLElement>('[data-testid="lua-editor"] .editor-mount');
+                if (!sourcePane || !outputPane) return;
+                const sourceBounds = sourcePane.getBoundingClientRect();
+                const outputBounds = outputPane.getBoundingClientRect();
+                if (outputBounds.left <= sourceBounds.right || outputBounds.top > sourceBounds.top + 2) {
+                    setGeometry((current) => current.paths.length ? { ...current, paths: [] } : current);
+                    return;
+                }
+                const sourceMarkers = new Map([...sourcePane.querySelectorAll<HTMLElement>('[data-range-id]')]
+                    .map((marker) => [marker.dataset.rangeId ?? '', marker]));
+                const outputMarkers = new Map([...outputPane.querySelectorAll<HTMLElement>('[data-range-id]')]
+                    .map((marker) => [marker.dataset.rangeId ?? '', marker]));
+                const paths = (alignment?.semanticRanges ?? []).flatMap((range) => {
+                    if (range.sourceMarker === false || range.outputMarker === false) return [];
+                    const sourceMarker = sourceMarkers.get(range.id);
+                    const outputMarker = outputMarkers.get(range.id);
+                    if (!sourceMarker || !outputMarker) return [];
+                    const source = sourceMarker.getBoundingClientRect();
+                    const output = outputMarker.getBoundingClientRect();
+                    const x1 = sourceBounds.right - bounds.left;
+                    const x2 = outputBounds.left - bounds.left;
+                    const sourceTop = source.top - bounds.top;
+                    const sourceBottom = source.bottom - bounds.top;
+                    const outputTop = output.top - bounds.top;
+                    const outputBottom = output.bottom - bounds.top;
+                    return [{ id: range.id, d: `M ${x1} ${sourceTop} L ${x2} ${outputTop} L ${x2} ${outputBottom} L ${x1} ${sourceBottom} Z` }];
+                });
+                setGeometry((current) => {
+                    const unchanged = current.width === bounds.width && current.height === bounds.height && current.paths.length === paths.length &&
+                        current.paths.every((path, index) => path.id === paths[index]?.id && path.d === paths[index]?.d);
+                    return unchanged ? current : { width: bounds.width, height: bounds.height, paths };
+                });
+            });
+        };
+        const observer = new MutationObserver(update);
+        observer.observe(workspace, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+        window.addEventListener('resize', update);
+        update();
+        return () => {
+            observer.disconnect();
+            window.removeEventListener('resize', update);
+            if (frame) window.cancelAnimationFrame(frame);
+        };
+    }, [alignment]);
+    if (!geometry.paths.length) return null;
+    return <svg className="semantic-mapping-connectors" aria-hidden="true" viewBox={`0 0 ${geometry.width} ${geometry.height}`} preserveAspectRatio="none">
+        <defs><linearGradient id="semantic-mapping-gradient" x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0%" stopColor="#e35b62" /><stop offset="100%" stopColor="#55c98b" />
+        </linearGradient></defs>
+        {geometry.paths.map((path) => <path key={path.id} d={path.d} className="semantic-mapping-connector" />)}
+    </svg>;
 }
 
 export default function TextAreaComponent() {
@@ -535,5 +600,6 @@ export default function TextAreaComponent() {
             <EditorFooter placement="source" />
         </div>
         <EditorPane language="lua" tab={luaTab} scrollLink={scrollLink} alignment={alignment} />
+        <SemanticMappingConnectors alignment={alignment} />
     </div>;
 }
