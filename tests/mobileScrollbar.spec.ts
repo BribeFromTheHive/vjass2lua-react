@@ -24,11 +24,9 @@ test('touch dragging either editor minimap scrolls both panes continuously', asy
         const thumbBounds = await minimapThumb.boundingBox();
         const scrollbar = pane.locator('.monaco-editor .scrollbar.vertical.visible');
         const scrollbarBounds = await scrollbar.boundingBox();
-        const scrollbarThumb = scrollbar.locator('.slider');
         const peerScrollbarThumb = peer.locator('.monaco-editor .scrollbar.vertical .slider').first();
         if (!minimapBounds || !thumbBounds || !scrollbarBounds) throw new Error(`${language} minimap or scrollbar is not visible.`);
 
-        const before = Number.parseFloat(await scrollbarThumb.evaluate((element) => (element as HTMLElement).style.top));
         const peerBefore = Number.parseFloat(await peerScrollbarThumb.evaluate((element) => (element as HTMLElement).style.top));
         const startX = thumbBounds.x + thumbBounds.width / 2;
         const startY = thumbBounds.y + thumbBounds.height / 2;
@@ -45,6 +43,7 @@ test('touch dragging either editor minimap scrolls both panes continuously', asy
             const startPrevented = dispatch('touchstart', [touchAt(startY)], target);
             const slider = document.querySelector<HTMLElement>(`[data-testid="${testId}"] .monaco-editor .scrollbar.vertical.visible .slider`);
             if (!slider) throw new Error(`Could not find ${testId} vertical scrollbar thumb.`);
+            const baseline = Number.parseFloat(slider.style.top);
             const positions: number[] = [];
             for (const fraction of [0.1, 0.2, 0.3]) {
                 const touch = touchAt(startY + trackHeight * fraction);
@@ -53,15 +52,18 @@ test('touch dragging either editor minimap scrolls both panes continuously', asy
                 positions.push(Number.parseFloat(slider.style.top));
             }
             dispatch('touchend', [], document);
-            return { positions, startPrevented, inMinimap: Boolean(target.closest('.minimap')),
+            return { baseline, positions, startPrevented, inMinimap: Boolean(target.closest('.minimap')),
                 targetPane: target.closest('.editor-shell')?.getAttribute('data-testid') };
         }, { testId, x: startX, startY, trackHeight: minimapBounds.height });
 
         await expect(pane, JSON.stringify(result)).toHaveAttribute('data-minimap-zoomed', 'true');
         expect(result.inMinimap).toBe(true);
         expect(result.targetPane).toBe(testId);
-        expect(result.positions[0]).toBeGreaterThan(before);
-        expect(result.positions[0]).toBeLessThan(result.positions[2]);
+        // iOS enlarges the minimap after touchstart, which can move the native
+        // scrollbar thumb slightly before the drag begins. Check sustained
+        // movement after that initial layout adjustment.
+        expect(result.positions[2]).toBeGreaterThan(result.baseline);
+        expect(result.positions[2]).toBeGreaterThan(result.positions[0]);
         expect(result.positions[2]).toBeLessThan(scrollbarBounds.height * 0.9);
         await expect.poll(() => peerScrollbarThumb.evaluate((element) => Number.parseFloat((element as HTMLElement).style.top)))
             .not.toBe(peerBefore);

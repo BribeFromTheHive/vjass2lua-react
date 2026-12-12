@@ -1,8 +1,8 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
     testDir: './tests',
-    testMatch: '**/mobileScrollbar.spec.ts',
+    testMatch: ['**/mobileScrollbar.spec.ts', '**/mobileTouchSelection.spec.ts'],
     fullyParallel: false,
     reporter: 'line',
     use: {
@@ -12,8 +12,9 @@ export default defineConfig({
         trace: 'on-first-retry',
     },
     projects: [
-        { name: 'firefox-touch', use: { browserName: 'firefox' } },
-        { name: 'webkit-touch', use: { browserName: 'webkit', isMobile: true } },
+        { name: 'chromium-android', use: { ...devices['Pixel 7'] } },
+        { name: 'webkit-ios', use: { ...devices['iPhone 13'] } },
+        { name: 'firefox-touch', use: { browserName: 'firefox', viewport: { width: 390, height: 844 }, hasTouch: true } },
     ],
     webServer: {
         command: 'npm run dev -- --host 127.0.0.1 --port 5174 --strictPort',
