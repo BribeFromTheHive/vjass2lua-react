@@ -71,6 +71,27 @@ async function dragHandle(page: Page, edge: 'start' | 'end', destination: { x: n
 test.describe('mobile touch selection', () => {
     test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
+    test('tapping an empty editor surface opens the keyboard and accepts first input', async ({ page }) => {
+        await page.goto('/');
+        const pane = page.getByTestId('jass-editor');
+        const editor = pane.locator('.monaco-editor');
+        const input = editor.locator('textarea.inputarea');
+        await expect(editor.locator('.view-lines')).toBeVisible();
+        await expect(editor.locator('.view-lines')).not.toContainText('function');
+        await input.evaluate((element) => element.blur());
+
+        const bounds = await pane.boundingBox();
+        if (!bounds) throw new Error('Empty vJass editor has no visible hit area.');
+        const blankSurface = { x: bounds.x + Math.min(140, bounds.width / 2), y: bounds.y + bounds.height - 24 };
+        const hit = await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.monaco-editor')), blankSurface);
+        expect(hit).toBe(true);
+        await tapAt(page, blankSurface.x, blankSurface.y);
+
+        await expect.poll(() => input.evaluate((element) => document.activeElement === element)).toBe(true);
+        await page.keyboard.type('function firstInput takes nothing returns nothing');
+        await expect(editor.locator('.view-lines')).toContainText('function firstInput takes nothing returns nothing');
+    });
+
     test('tapping editable source focuses Monaco input and accepts keyboard input', async ({ page }) => {
         const pane = await enterSource(page);
         const input = pane.locator('.monaco-editor textarea.inputarea');
@@ -132,6 +153,10 @@ test.describe('mobile touch selection', () => {
         await page.waitForTimeout(70);
         await tapAt(page, point.x, point.y);
         await expect(page.getByTestId('touch-selection-handle-start')).toBeVisible();
+        await expect.poll(async () => Boolean(
+            await page.getByTestId('touch-selection-handle-start').boundingBox() &&
+            await page.getByTestId('touch-selection-handle-end').boundingBox(),
+        )).toBe(true);
         const start = await page.getByTestId('touch-selection-handle-start').boundingBox();
         const end = await page.getByTestId('touch-selection-handle-end').boundingBox();
         if (!start || !end) throw new Error('Line selection handles did not have screen positions.');

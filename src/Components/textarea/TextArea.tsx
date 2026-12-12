@@ -381,12 +381,14 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                 return;
             }
         }
-        if (!compactEditor || !target.closest('.view-lines, .selected-text') || target.closest('.touch-selection-menu, .touch-selection-handle')) return;
+        const editorTextSurface = target.closest('.monaco-editor');
+        const editorControl = target.closest('.minimap, .scrollbar, .margin, .suggest-widget, .monaco-editor-hover, .monaco-editor-overlaymessage, .touch-selection-menu, .touch-selection-handle');
+        if (!compactEditor || !editorTextSurface || editorControl) return;
         // Monaco's mobile editor relies on its hidden input receiving focus to
-        // request the on-screen keyboard. Focus synchronously in the trusted
-        // touch gesture; deferring it until touchend or a timer is rejected by
-        // iOS Safari's user-activation rules.
-        if (language === 'jass' && !editor.hasTextFocus()) editor.focus();
+        // request the on-screen keyboard. Blank lines have no .view-lines text
+        // target, so focus any editor surface synchronously during the trusted
+        // gesture instead of requiring a rendered token or existing text.
+        if (language === 'jass') editor.focus();
         window.clearTimeout(touchSelectionMenuTimer.current);
         setTouchSelectionMenu(null);
         const position = getTouchPosition(editor, touch.clientX, touch.clientY);
