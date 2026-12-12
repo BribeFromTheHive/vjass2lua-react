@@ -41,7 +41,7 @@ const keywordSet = new Set([
     'function', 'globals', 'if', 'implement', 'implements', 'initializer', 'interface', 'library', 'local',
     'loop', 'method', 'module', 'native', 'not', 'nothing', 'operator', 'optional', 'or', 'private', 'public',
     'readonly', 'return', 'returns', 'scope', 'set', 'static', 'struct', 'takes', 'textmacro', 'then', 'thistype',
-    'this', 'type', 'until', 'uses', 'while', 'runtextmacro', 'endtextmacro', 'exitwhen', 'requires', 'null', 'true', 'false',
+    'this', 'type', 'until', 'uses', 'while', 'runtextmacro', 'endtextmacro', 'exitwhen', 'requires', 'keyword', 'null', 'true', 'false',
 ]);
 
 type JassState = import('monaco-editor').languages.IState & { inBlockComment: boolean };

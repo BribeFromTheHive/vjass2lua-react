@@ -55,6 +55,11 @@ describe('vJASS syntax highlighting', () => {
         const functionTokens = provider?.tokenize('function Custom takes nothing returns nothing\ncall Custom()\nCustom()', state!).tokens;
         expect(functionTokens?.filter(({ scopes }) => scopes === 'entity.name.function').length).toBe(3);
 
+        const declarationTokens = provider?.tokenize('private keyword ForwardType\nprivate constant integer FLAG', state!).tokens;
+        expect(declarationTokens?.map(({ scopes }) => scopes)).toEqual([
+            'keyword', 'keyword', 'identifier', 'keyword', 'keyword', 'keyword', 'identifier',
+        ]);
+
         const edits = onTypeProvider?.provideOnTypeFormattingEdits({
             getLineContent: () => '    endfunction',
             getLineFirstNonWhitespaceColumn: () => 5,

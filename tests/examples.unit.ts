@@ -45,6 +45,9 @@ it('preserves the Table header documentation and places dependency Require calls
 
     expect(result.processor).toBe('ast');
     expect(result.fatalDiagnostics).toEqual([]);
+    expect(output).toContain('local addKey');
+    expect(output).toContain('local IntegerModule');
+    expect(output).toContain('local HandleStruct');
     expect(onInit).toBeGreaterThanOrEqual(0);
     expect(commentStart).toBeGreaterThan(onInit);
     expect(commentBody).toBeGreaterThan(commentStart);

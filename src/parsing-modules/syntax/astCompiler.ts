@@ -201,6 +201,9 @@ const renderClassRaw = (source: string, context: CompileContext, options: AstCom
         const trimmed = line.trim();
         if (!trimmed) return '';
         const tokens = words(trimmed);
+        if (tokens[0] === 'private' && tokens[1] === 'keyword' && tokens[2]) {
+            return `${spacing.repeat(context.indent)}local ${tokens[2]}`;
+        }
         if (tokens[1] === 'keyword' || tokens[0] === 'keyword') return '';
         if (tokens[0] === 'implement') {
             const name = tokens[tokens[1] === 'optional' ? 2 : 1];

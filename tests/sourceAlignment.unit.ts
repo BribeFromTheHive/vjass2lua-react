@@ -216,6 +216,35 @@ end
         expect(alignment.outputToSource[1]).toBe(1);
     });
 
+    it('keeps scrolling aligned through methods inside an emitted interface comment', () => {
+        const alignment = alignSourceLines(
+            [
+                'interface projectileinterface',
+                '// documentation',
+                '    method onStart takes nothing returns nothing defaults nothing',
+                '    method onFinish takes nothing returns nothing defaults nothing',
+                'endinterface',
+            ].join('\n'),
+            [
+                'local projectileinterface = vJass.interface(true) ---@class projectileinterface',
+                '--[[// documentation',
+                '    method onStart takes nothing returns nothing defaults nothing',
+                '    method onFinish takes nothing returns nothing defaults nothing',
+                ']]',
+            ].join('\n'),
+        );
+
+        expect(alignment.semanticAnchors).toContainEqual(expect.objectContaining({
+            kind: 'interface', sourceLine: 1, outputLine: 1,
+        }));
+        expect(alignment.semanticAnchors).toContainEqual(expect.objectContaining({
+            kind: 'method', sourceLine: 3, outputLine: 3,
+        }));
+        expect(alignment.semanticAnchors).toContainEqual(expect.objectContaining({
+            kind: 'method', sourceLine: 4, outputLine: 4,
+        }));
+    });
+
     it('anchors a struct declaration to its generated Struct binding', () => {
         const alignment = alignSourceLines(
             'struct projectile extends projectilegroup\n    method launch takes nothing returns nothing\n    endmethod\nendstruct',

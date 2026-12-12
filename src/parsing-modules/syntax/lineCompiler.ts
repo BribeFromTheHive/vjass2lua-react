@@ -276,6 +276,15 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             emit(`vJass.hook('${tokens[1].text}', ${codeLine.slice(tokens[2].start)})`);
             continue;
         }
+        if (first === 'private' && tokens[1]?.text === 'keyword' && isWord(tokens[2])) {
+            if (inGlobals) {
+                const sourceIndent = rawLine.match(/^[ \t]*/u)?.[0].length ?? 0;
+                const relativeIndent = Math.max(0, sourceIndent - (options.globalIndentOffset ?? 0));
+                const globalIndent = Math.floor(relativeIndent / Math.max(1, options.spacing ?? 4));
+                emit(`local ${tokens[2].text}`, globalIndent);
+            } else emit(`local ${tokens[2].text}`);
+            continue;
+        }
         if (first === 'keyword' || tokens[1]?.text === 'keyword') continue;
         if (first === 'type' && tokens[2]?.text === 'extends') {
             emit(`---@class ${tokens[1].text}: ${convertJASSTypeToLua(tokens[3]?.text ?? 'handle')}`);

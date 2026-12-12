@@ -168,6 +168,24 @@ endfunction
         expect(code).not.toContain('\nlocal FLAG');
     });
 
+    it('lowers private keyword forward declarations to local Lua variables', () => {
+        const code = compileSource([
+            'library Example',
+            'globals',
+            '    private keyword ForwardType',
+            'endglobals',
+            'struct ForwardType extends array',
+            'endstruct',
+            'endlibrary',
+        ].join('\n')).code;
+        const declaration = code.indexOf('    local ForwardType');
+        const definition = code.indexOf('ForwardType = Struct()');
+
+        expect(declaration).toBeGreaterThanOrEqual(0);
+        expect(definition).toBeGreaterThan(declaration);
+        expect(code).not.toContain('local ForwardType = Struct()');
+    });
+
     it('places Emmy type hints beside their variable assignments', () => {
         const code = compileSource(`globals
     real SETTING__timeout = 0.03

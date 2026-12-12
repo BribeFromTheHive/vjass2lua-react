@@ -12,7 +12,7 @@ export interface SourceAlignment {
 
 export interface SemanticScrollAnchor {
     id: string;
-    kind: 'function' | 'method' | 'library' | 'struct' | 'module';
+    kind: 'function' | 'method' | 'library' | 'struct' | 'module' | 'interface';
     sourceLine: number;
     outputLine: number;
 }
@@ -414,6 +414,35 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
             semanticRanges.push({ id: `globals-${sourceIndex + 1}`, kind: 'globals', name: 'globals',
                 sourceStartLine: sourceIndex + 1, sourceEndLine: sourceIndex + 1,
                 outputStartLine: 1, outputEndLine: 1, sourceMarker: true, outputMarker: false });
+        }
+        const sourceInterface = sourceLines[sourceIndex].trim().match(/^interface\s+(\w+)\b/iu);
+        if (sourceInterface) {
+            const name = sourceInterface[1];
+            const outputStart = outputLines.findIndex((line) =>
+                new RegExp(`^(?:local\\s+)?${name}\\s*=\\s*vJass\\.interface\\(`, 'iu').test(line.trim()),
+            );
+            let sourceEnd = sourceIndex + 1;
+            while (sourceEnd < sourceLines.length && !/^endinterface\b/iu.test(sourceLines[sourceEnd].trim())) sourceEnd += 1;
+            if (outputStart >= 0) {
+                semanticAnchors.push({ id: `interface-${name}-${sourceIndex + 1}`, kind: 'interface', sourceLine: sourceIndex + 1, outputLine: outputStart + 1 });
+                // Interface bodies are emitted inside a Lua long comment. Add anchors for
+                // each declared method so scroll linking stays aligned throughout the
+                // interface instead of falling back to interpolated line numbers.
+                const outputEnd = outputLines.findIndex((line, index) => index > outputStart && line.includes(']]'));
+                let searchFrom = outputStart + 1;
+                for (let methodLine = sourceIndex + 1; methodLine < sourceEnd; methodLine += 1) {
+                    const method = sourceLines[methodLine].trim().match(/^(?:(?:private|public|static)\s+)*method\s+(?:operator\s+)?([\w]+)/iu);
+                    if (!method) continue;
+                    const methodName = method[1].toLowerCase();
+                    const outputMethod = outputLines.findIndex((line, index) => index >= searchFrom &&
+                        index <= (outputEnd < 0 ? outputLines.length - 1 : outputEnd) &&
+                        new RegExp(`\\bmethod\\s+(?:operator\\s+)?${methodName}\\b`, 'iu').test(line));
+                    if (outputMethod < 0) continue;
+                    semanticAnchors.push({ id: `interface-method-${name}-${methodName}-${methodLine + 1}`, kind: 'method',
+                        sourceLine: methodLine + 1, outputLine: outputMethod + 1 });
+                    searchFrom = outputMethod + 1;
+                }
+            }
         }
         const publicGlobal = sourceLines[sourceIndex].trim().match(
             /^public\s+(?:(?:constant|readonly|static)\s+)*(?!(?:function|method|struct|module)\b)(?:[\w]+\s+)+(?:array\s+)?([\w$]+)\b/iu,
