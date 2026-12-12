@@ -148,3 +148,45 @@ test('operator methods map to their Lua registration with a visible green ribbon
     expect(gradientColors).toEqual(['rgb(115, 184, 141)', 'rgb(115, 184, 141)']);
     await page.screenshot({ path: 'test-results/semantic-mapping-operator-green.png' });
 });
+
+test('public hook functions connect their multiline declaration to the local Lua function', async ({ page }) => {
+    await page.goto('/');
+    const sourceEditor = page.getByTestId('jass-editor');
+    const sourceInput = sourceEditor.locator('.monaco-editor textarea.inputarea');
+    await sourceInput.focus();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText([
+        ...Array.from({ length: 10 }, (_, index) => `// context ${index}`),
+        'public function RegisterFromHook takes /*',
+        '    */ trigger whichTrig, /*',
+        '    */ string var, /*',
+        '    */ limitop op, /*',
+        '    */ real value /*',
+        '*/ returns nothing',
+        '    call DamageTrigger.registerVerbose(whichTrig, var, value, true, GetHandleId(op))',
+        'endfunction',
+        'hook TriggerRegisterVariableEvent RegisterFromHook',
+    ].join('\n'));
+    await page.keyboard.press('Control+Home');
+
+    const mappingId = 'function-registerfromhook-11';
+    const sourceMarker = page.getByTestId('semantic-mapping-jass').locator(`[data-range-id="${mappingId}"]`);
+    const luaMarker = page.getByTestId('semantic-mapping-lua').locator(`[data-range-id="${mappingId}"]`);
+    const connector = page.locator(`.semantic-mapping-connector[data-range-id="${mappingId}"]`);
+    const sourceHeader = sourceEditor.locator('.view-line').filter({ hasText: 'public function RegisterFromHook' }).first();
+    const luaHeader = page.getByTestId('lua-editor').locator('.view-line').filter({ hasText: 'RegisterFromHook(' }).first();
+    await expect(sourceMarker).toHaveCount(1);
+    await expect(luaMarker).toHaveCount(1);
+    await expect(connector).toHaveCount(1);
+    await expect(page.getByTestId('lua-editor').locator('.view-line').filter({ hasText: '---@param whichTrig trigger' })).toBeVisible();
+
+    const sourceBounds = await sourceEditor.boundingBox();
+    if (!sourceBounds) throw new Error('The vJass editor is not visible.');
+    await page.mouse.move(sourceBounds.x + 150, sourceBounds.y + 120);
+    await page.mouse.wheel(0, 40);
+    await expect.poll(async () => {
+        const [sourceBox, luaBox] = await Promise.all([sourceHeader.boundingBox(), luaHeader.boundingBox()]);
+        return sourceBox && luaBox ? Math.abs(sourceBox.y - luaBox.y) : Infinity;
+    }).toBeLessThan(6);
+    await page.screenshot({ path: 'test-results/semantic-mapping-register-from-hook.png' });
+});

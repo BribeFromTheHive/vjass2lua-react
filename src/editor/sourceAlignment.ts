@@ -74,18 +74,18 @@ const normalizedLine = (line: string, owner?: string) => {
     if (generatedInterface) return `interface ${generatedInterface[1].toLowerCase()}`;
     const sourceMethod = value.match(/^(?:private\s+|public\s+|static\s+)*method\s+(\w+)/iu);
     const sourceFunction = value.match(/^(?:private\s+|public\s+|static\s+)*function\s+(\w+)/iu);
-    const generatedMethod = value.match(/^function\s+([\w.]+):([\w]+)/iu);
+    const generatedMethod = value.match(/^(?:local\s+)?function\s+([\w.]+):([\w]+)/iu);
     const sourceOperator = value.match(/^(?:private\s+|public\s+|static\s+)*method\s+operator\s+(\S+)\s+takes\b/iu);
     const generatedOperator = value.match(/^[\w.]+:_operator(set|get)\('([^']+)'/iu);
     if (sourceOperator) return `method ${owner?.toLowerCase() ?? ''}.${sourceOperator[1].toLowerCase()}`;
     if (generatedOperator) return `method ${owner?.toLowerCase() ?? ''}.${generatedOperator[2].toLowerCase()}${generatedOperator[1].toLowerCase() === 'set' ? '=' : ''}`;
     if (sourceMethod) return `method ${owner?.toLowerCase() ?? ''}.${sourceMethod[1].toLowerCase()}`;
     if (generatedMethod) return `method ${generatedMethod[1].toLowerCase()}.${generatedMethod[2].toLowerCase()}`;
-    const generatedStaticMethod = value.match(/^function\s+([\w.]+)\.([\w]+)\s*\(/iu);
+    const generatedStaticMethod = value.match(/^(?:local\s+)?function\s+([\w.]+)\.([\w]+)\s*\(/iu);
     if (generatedStaticMethod && (!owner || generatedStaticMethod[1].toLowerCase() === owner.toLowerCase())) {
         return `method ${generatedStaticMethod[1].toLowerCase()}.${generatedStaticMethod[2].toLowerCase()}`;
     }
-    const generatedFunction = value.match(/^function\s+([\w.]+)/iu);
+    const generatedFunction = value.match(/^(?:local\s+)?function\s+([\w.]+)/iu);
     const functionHeader = sourceFunction ?? generatedFunction;
     if (functionHeader) return `function ${functionHeader[1].toLowerCase()}`;
     const sourceLocal = !/^(?:call|set)\s+/iu.test(value) &&
@@ -179,7 +179,7 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
             const sourceOperator = !isOutput && trimmed.match(/^(?:private\s+|public\s+|static\s+)*method\s+operator\s+(\S+)\s+takes\b/iu);
             const outputOperator = isOutput && trimmed.match(/^[\w.]+:_operator(set|get)\('([^']+)'/iu);
             const sourceCallable = !isOutput && trimmed.match(/^(?:private\s+|public\s+|static\s+)*(?:method|function)\s+(\w+)/iu);
-            const outputCallable = isOutput && trimmed.match(/^function\s+([\w.]+?)(?:[.:]([\w]+))?\s*\(/iu);
+            const outputCallable = isOutput && trimmed.match(/^(?:local\s+)?function\s+([\w.]+?)(?:[.:]([\w]+))?\s*\(/iu);
             if (sourceOperator) callable = sourceOperator[1].toLowerCase();
             else if (sourceCallable) callable = sourceCallable[1].toLowerCase();
             if (outputOperator) {
@@ -525,7 +525,8 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
         let outputHeaderIndex = Math.max(0, mappedHeader - 1);
         const owner = sourceOwners[sourceIndex]?.toLowerCase();
         const operator = sourceHeader.match(/^(?:(?:private|public|static)\s+)*method\s+operator\s+(\S+)\s+takes\b/iu)?.[1];
-        const outputFunctionNames = owner ? [`function ${owner}.`, `function ${owner}:`] : [`function ${name}`];
+        const outputFunctionNames = owner ? [`function ${owner}.`, `function ${owner}:`, `local function ${owner}.`, `local function ${owner}:`]
+            : [`function ${name}`, `local function ${name}`];
         const matchingHeaders = outputLines.map((line, index) => ({ line: line.trim().toLowerCase(), index }))
             .filter(({ line }) => {
                 if (operator) {

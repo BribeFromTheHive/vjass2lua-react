@@ -62,6 +62,24 @@ describe('DamageEngine benchmark', () => {
         expect(alignment.semanticRanges).toContainEqual(expect.objectContaining({
             kind: 'globals', sourceStartLine: damageGlobalsIndex + 1, sourceMarker: true, outputMarker: false,
         }));
+        const hookSourceHeader = sourceLines.findIndex((line) => /^public function RegisterFromHook takes\b/u.test(line.trim()));
+        const hookOutputHeader = outputLines.findIndex((line) => /^local function RegisterFromHook\(/u.test(line.trim()));
+        const hookRange = alignment.semanticRanges.find((range) => range.id === `function-registerfromhook-${hookSourceHeader + 1}`);
+        expect(hookSourceHeader).toBeGreaterThanOrEqual(0);
+        expect(hookOutputHeader).toBeGreaterThanOrEqual(0);
+        expect(alignment.semanticAnchors).toContainEqual(expect.objectContaining({
+            id: `function-registerfromhook-${hookSourceHeader + 1}`,
+            sourceLine: hookSourceHeader + 1,
+            outputLine: hookOutputHeader + 1,
+        }));
+        expect(hookRange).toMatchObject({
+            sourceMarkerStartLine: hookSourceHeader + 1,
+            sourceMarkerEndLine: expect.any(Number),
+            outputMarkerStartLine: expect.any(Number),
+            outputMarkerEndLine: expect.any(Number),
+        });
+        expect(hookRange!.outputMarkerStartLine).toBeLessThan(hookOutputHeader + 1);
+        expect(hookRange!.outputMarkerEndLine).toBeGreaterThan(hookOutputHeader + 1);
         for (const [operator, registration] of [
             ['runChance', "DamageTrigger:_operatorget('runChance'"],
             ['runChance=', "DamageTrigger:_operatorset('runChance'"],
