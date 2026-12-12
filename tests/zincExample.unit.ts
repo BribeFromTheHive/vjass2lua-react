@@ -53,6 +53,12 @@ describe('Zinc example benchmark', () => {
         expect(handlerRange!.outputAnchorLine).toBe(handlerRange!.outputStartLine + 1);
         expect(outputLines[structRange!.outputEndLine]).toBe('');
         expect(outputLines[structRange!.outputEndLine + 1]).toContain('---@return boolean');
+        const implementLine = outputLines.findIndex((line) => line.includes("vJass.implement('RetroTimerModule'"));
+        expect(implementLine).toBeGreaterThan(0);
+        expect(outputLines[implementLine - 1]).toBe('');
+        expect(outputLines[implementLine - 2]).not.toBe('');
+        expect(outputLines[implementLine + 1]).toBe('');
+        expect(outputLines[implementLine + 2]).not.toBe('');
         expect(result.code).toContain('if retrofade.CamCheck(x, y) then');
         expect(result.code).toContain("vJass.implement('RetroTimerModule', 'RetroFade_', retrofade)");
         expect(result.code).toContain("Require('Init vJass Libraries'); onInit()");

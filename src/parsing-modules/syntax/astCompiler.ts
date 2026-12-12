@@ -314,7 +314,14 @@ const renderClass = (
     let cursor = node.bodyLocation.start;
     for (const child of node.children) {
         const before = program.source.slice(cursor, child.location.start);
-        if (before.trim()) bodyParts.push(renderClassRaw(before, bodyContext, options));
+        if (before.trim()) {
+            // The source gap includes its leading line break, while joining
+            // bodyParts supplies that same boundary. Drop the duplicated
+            // separator but keep any additional blank lines from the source.
+            bodyParts.push(renderClassRaw(before, bodyContext, options)
+                .replace(/^(?:\r?\n)/u, '')
+                .replace(/(?:\r?\n)$/u, ''));
+        }
         else if ((before.match(/\r?\n/gu)?.length ?? 0) > (cursor === node.bodyLocation.start ? 0 : 1)) bodyParts.push('');
         const rendered = renderNode(program, child, bodyContext, options);
         if (rendered) bodyParts.push(rendered);
