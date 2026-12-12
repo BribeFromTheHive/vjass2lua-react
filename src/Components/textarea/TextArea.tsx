@@ -35,6 +35,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
     const editorRef = useRef<import('monaco-editor').editor.IStandaloneCodeEditor | null>(null);
     const conversionTimer = useRef<number>();
     const editorLanguage = language === 'lua' ? 'lua' : 'jass';
+    const compactEditor = navigator.maxTouchPoints > 0 || window.matchMedia('(max-width: 700px)').matches;
     const content = language === 'lua' ? tab?.source ?? '' : context.codeInput;
     const updateSemanticMarkers = useCallback(() => {
         const editor = editorRef.current;
@@ -108,7 +109,15 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                 <MonacoEditor width="100%" height="100%" language={editorLanguage}
                     path={`file:///workspace/${language}/${tab?.id ?? (language === 'lua' ? 'empty' : context.activeTabId)}`}
                     theme={language === 'lua' ? 'vs-dark' : 'vjass-dark'} value={content}
-                    options={{ ...options, contextmenu: true, readOnly: language === 'lua', wordWrap: 'off', fontSize: navigator.maxTouchPoints > 0 ? 16 : 14, ariaLabel: language === 'lua' ? 'Lua source editor' : 'vJASS source editor' }}
+                    options={{ ...options, contextmenu: true, readOnly: language === 'lua', wordWrap: 'off',
+                        fontSize: compactEditor ? 16 : 14,
+                        minimap: { enabled: !compactEditor },
+                        overviewRulerLanes: compactEditor ? 0 : 3,
+                        scrollbar: {
+                            vertical: compactEditor ? 'visible' : 'auto',
+                            verticalScrollbarSize: compactEditor ? 16 : 14,
+                        },
+                        ariaLabel: language === 'lua' ? 'Lua source editor' : 'vJASS source editor' }}
                     beforeMount={(monaco) => { registerJassLanguage(monaco); registerLuaLanguage(monaco); }}
                     onMount={(editor, monaco) => {
                         editorRef.current = editor;
@@ -120,8 +129,9 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                             if (!(target instanceof Element) || !editorNode?.contains(target)) return;
                             const touch = event.touches[0];
                             if (!touch) return;
-                            const scrollbar = target.closest<HTMLElement>('.scrollbar.vertical') ??
+                            const scrollbar = target.closest<HTMLElement>('.scrollbar.vertical:not(.invisible)') ??
                                 [...editorNode.querySelectorAll<HTMLElement>('.scrollbar.vertical')].find((candidate) => {
+                                    if (candidate.classList.contains('invisible')) return false;
                                     const bounds = candidate.getBoundingClientRect();
                                     return touch.clientX >= bounds.left && touch.clientX <= bounds.right &&
                                         touch.clientY >= bounds.top && touch.clientY <= bounds.bottom;
