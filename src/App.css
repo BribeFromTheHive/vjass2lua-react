@@ -89,8 +89,8 @@
 .touch-selection-menu button:active,
 .touch-selection-menu button:focus-visible { background: #38465c; outline: 2px solid #82aef5; }
 .touch-selection-handle { position: fixed; z-index: 2147483646; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; touch-action: none; }
-.touch-selection-handle::before { position: absolute; top: 14px; left: 14px; width: 16px; height: 16px; border: 2px solid #d5e5ff; border-radius: 50%; background: #5288db; box-shadow: 0 1px 5px rgba(0, 0, 0, .6); content: ''; }
-.touch-selection-handle::after { position: absolute; top: 2px; left: 21px; width: 2px; height: 15px; background: #5288db; content: ''; }
+.touch-selection-handle::before { position: absolute; top: 18px; left: 17px; width: 10px; height: 10px; border: 2px solid #d5e5ff; border-radius: 50%; background: #5f86b1; box-shadow: 0 1px 3px rgba(0, 0, 0, .55); content: ''; }
+.touch-selection-handle::after { position: absolute; top: 2px; left: 21px; width: 2px; height: 19px; background: #5f86b1; content: ''; }
 
 .editor-shell .monaco-editor {
     width: 100% !important;

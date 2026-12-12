@@ -89,6 +89,10 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         const target = editor.getTargetAtClientPoint(x, y);
         return target?.position ? { lineNumber: target.position.lineNumber, column: target.position.column } : undefined;
     };
+    const focusEditorForTouch = (editor: import('monaco-editor').editor.IStandaloneCodeEditor) => {
+        editor.focus();
+        editor.getDomNode()?.querySelector<HTMLTextAreaElement>('textarea.inputarea')?.focus({ preventScroll: true });
+    };
     const applyTouchSelection = (editor: import('monaco-editor').editor.IStandaloneCodeEditor,
         start: TouchPoint, end: TouchPoint) => {
         const before = start.lineNumber < end.lineNumber || (start.lineNumber === end.lineNumber && start.column <= end.column);
@@ -388,7 +392,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         // request the on-screen keyboard. Blank lines have no .view-lines text
         // target, so focus any editor surface synchronously during the trusted
         // gesture instead of requiring a rendered token or existing text.
-        if (language === 'jass') editor.focus();
+        if (language === 'jass') focusEditorForTouch(editor);
         window.clearTimeout(touchSelectionMenuTimer.current);
         setTouchSelectionMenu(null);
         const position = getTouchPosition(editor, touch.clientX, touch.clientY);
@@ -422,6 +426,10 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         if (!gesture) return;
         touchGestureRef.current = null;
         window.clearTimeout(gesture.timer);
+        // iOS is stricter than desktop browsers about opening the virtual
+        // keyboard from focus(). Reaffirm focus in the trusted touchend event
+        // for taps, including blank lines with no Monaco hit-test position.
+        if (!gesture.moved && language === 'jass' && editorRef.current) focusEditorForTouch(editorRef.current);
         const position = gesture.position;
         if (gesture.moved || gesture.longPressed || !position) return;
         const touch = event.changedTouches[0];

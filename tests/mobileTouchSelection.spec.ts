@@ -51,6 +51,25 @@ async function wordPoint(pane: Locator, lineText: string, word: string, edge: 's
     }, { targetWord: word, edge });
 }
 
+async function randomEditorPoint(pane: Locator, textOnly = false) {
+    return pane.evaluate((shell, requireTextSurface) => {
+        const editor = shell.querySelector<HTMLElement>('.monaco-editor');
+        const bounds = editor?.getBoundingClientRect();
+        if (!editor || !bounds || !bounds.width || !bounds.height) throw new Error('Monaco editor has no tappable area.');
+        for (let attempt = 0; attempt < 100; attempt++) {
+            const x = bounds.left + 4 + Math.random() * Math.max(1, bounds.width - 8);
+            const y = bounds.top + 4 + Math.random() * Math.max(1, bounds.height - 8);
+            const target = document.elementFromPoint(x, y);
+            if (target?.closest('.monaco-editor') === editor &&
+                (!requireTextSurface || Boolean(target.closest('.view-lines, .selected-text'))) &&
+                !target.closest('.minimap, .scrollbar, .margin, .decorationsOverviewRuler, .suggest-widget, .monaco-editor-hover, .monaco-editor-overlaymessage')) {
+                return { x, y };
+            }
+        }
+        throw new Error('Could not find a random editable point inside the Monaco surface.');
+    }, textOnly);
+}
+
 async function dragHandle(page: Page, edge: 'start' | 'end', destination: { x: number; y: number }) {
     const handle = page.getByTestId(`touch-selection-handle-${edge}`);
     const bounds = await handle.boundingBox();
@@ -80,16 +99,17 @@ test.describe('mobile touch selection', () => {
         await expect(editor.locator('.view-lines')).not.toContainText('function');
         await input.evaluate((element) => element.blur());
 
-        const bounds = await pane.boundingBox();
-        if (!bounds) throw new Error('Empty vJass editor has no visible hit area.');
-        const blankSurface = { x: bounds.x + Math.min(140, bounds.width / 2), y: bounds.y + bounds.height - 24 };
-        const hit = await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.monaco-editor')), blankSurface);
-        expect(hit).toBe(true);
-        await tapAt(page, blankSurface.x, blankSurface.y);
-
-        await expect.poll(() => input.evaluate((element) => document.activeElement === element)).toBe(true);
-        await page.keyboard.type('function firstInput takes nothing returns nothing');
-        await expect(editor.locator('.view-lines')).toContainText('function firstInput takes nothing returns nothing');
+        for (const character of ['a', 'b', 'c', 'd']) {
+            const point = await randomEditorPoint(pane);
+            await input.evaluate((element) => element.blur());
+            await tapAt(page, point.x, point.y);
+            await expect.poll(() => input.evaluate((element) => document.activeElement === element)).toBe(true);
+            await page.keyboard.type(character);
+            await expect(editor.locator('.view-lines')).toContainText(character);
+            await page.keyboard.press('Control+A');
+            await page.keyboard.press('Backspace');
+            await expect(editor.locator('.view-lines')).not.toContainText(/[a-d]/iu);
+        }
     });
 
     test('tapping editable source focuses Monaco input and accepts keyboard input', async ({ page }) => {
@@ -217,6 +237,25 @@ test.describe('mobile touch selection', () => {
 
 test.describe('desktop selection stays native to Monaco', () => {
     test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
+
+    test('random mouse clicks in blank source keep keyboard typing available', async ({ page }) => {
+        await page.goto('/');
+        const pane = page.getByTestId('jass-editor');
+        const editor = pane.locator('.monaco-editor');
+        const input = editor.locator('textarea.inputarea');
+        await expect(editor.locator('.view-lines')).toBeVisible();
+        for (const character of ['m', 'n', 'o', 'p']) {
+            const point = await randomEditorPoint(pane, true);
+            await input.evaluate((element) => element.blur());
+            await page.mouse.click(point.x, point.y);
+            await expect.poll(() => input.evaluate((element) => document.activeElement === element)).toBe(true);
+            await page.keyboard.type(character);
+            await expect(editor.locator('.view-lines')).toContainText(character);
+            await page.keyboard.press('Control+A');
+            await page.keyboard.press('Backspace');
+            await expect(editor.locator('.view-lines')).not.toContainText(/[m-p]/iu);
+        }
+    });
 
     test('mouse double click still selects a word without touch UI', async ({ page }) => {
         const pane = await enterSource(page);
