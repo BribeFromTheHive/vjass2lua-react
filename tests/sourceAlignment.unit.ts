@@ -13,6 +13,19 @@ describe('source and output line alignment', () => {
         expect(alignment.semanticRanges[0]).toMatchObject({ kind: 'function', name: 'expanded', sourceStartLine: 1, sourceEndLine: 3, outputStartLine: 1, outputEndLine: 5 });
     });
 
+    it('maps generated library setup and marks the omitted globals delimiter on the source side', () => {
+        const alignment = alignSourceLines(
+            'library Demo requires optional Other\nglobals\n    private constant boolean FLAG = true\nendglobals\nendlibrary',
+            "OnInit('Demo', function()\n    Require.optional 'Other'\n    local SCOPE_PREFIX = 'Demo__'\n    local FLAG = true\nend)",
+        );
+        expect(alignment.semanticRanges).toContainEqual(expect.objectContaining({
+            kind: 'library', sourceStartLine: 1, sourceEndLine: 1, outputStartLine: 1, outputEndLine: 3,
+        }));
+        expect(alignment.semanticRanges).toContainEqual(expect.objectContaining({
+            kind: 'globals', sourceStartLine: 2, sourceEndLine: 2, sourceMarker: true, outputMarker: false,
+        }));
+    });
+
     it('anchors corresponding lines inside preserved vJASS block comments', () => {
         const source = [
             'function Run takes nothing returns nothing',

@@ -77,11 +77,15 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
     const conversionTimer = useRef<number>();
     const editorLanguage = language === 'lua' ? 'lua' : 'jass';
     const content = language === 'lua' ? tab?.source ?? '' : context.codeInput;
-    useEffect(() => setNativeValue(content), [content]);
+    useEffect(() => {
+        if (document.activeElement !== nativeTextareaRef.current) setNativeValue(content);
+    }, [content]);
     const updateSemanticMarkers = useCallback(() => {
         const editor = editorRef.current;
         if (!editor) return;
-        const ranges = alignmentRef.current?.semanticRanges ?? [];
+        const ranges = (alignmentRef.current?.semanticRanges ?? []).filter((range) =>
+            language === 'lua' ? range.outputMarker !== false : range.sourceMarker !== false,
+        );
         const viewportHeight = editor.getLayoutInfo().height;
         const visibleMarkers = ranges.map((range) => {
             const startLine = language === 'lua' ? range.outputStartLine : range.sourceStartLine;

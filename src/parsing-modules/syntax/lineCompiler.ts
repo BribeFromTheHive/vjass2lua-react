@@ -7,6 +7,7 @@ export interface LineCompilerOptions {
     preserveAssignmentAlignment?: boolean;
     includeEmmy?: boolean;
     spacing?: number;
+    globalIndentOffset?: number;
     useAlias?: boolean;
     commentDebug?: boolean;
     deleteNatives?: boolean;
@@ -281,6 +282,13 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
             continue;
         }
         if (inGlobals && isWord(tokens[0])) {
+            // Globals are lowered to Lua locals, so retain their original
+            // source columns. This keeps declarations inside a library or
+            // scope aligned with their vJASS position after the container
+            // syntax itself is removed.
+            const sourceIndent = rawLine.match(/^[ \t]*/u)?.[0].length ?? 0;
+            const relativeIndent = Math.max(0, sourceIndent - (options.globalIndentOffset ?? 0));
+            const globalIndent = Math.floor(relativeIndent / Math.max(1, options.spacing ?? 4));
             const visibility = first === 'private' || first === 'public' ? first : undefined;
             const typeIndex = visibility ? 1 : 0;
             const constant = tokens[typeIndex]?.text === 'constant';
@@ -316,14 +324,14 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
                     const values = completeGroups.map((item) =>
                         expression(item.value, declaration === 'integer', declaration === 'string', stringNames),
                     );
-                    emit(`${leftHandSide}${assignmentGap}= ${values.join(', ')}`, 0);
+                    emit(`${leftHandSide}${assignmentGap}= ${values.join(', ')}`, globalIndent);
                     if (visibility === 'public' && options.publicPrefix) {
                         for (const item of completeGroups) {
                             const key = options.publicPrefixExpression
                                 ? `${options.publicPrefixExpression}${item.name}'`
                                 : `'${options.publicPrefix}${item.name}'`;
-                            if (constant) emit(`_G[${key}] = ${item.name}`, 0);
-                            else emit(`GlobalRemap(${key}, function() return ${item.name} end, function(value) ${item.name} = value end)`, 0);
+                            if (constant) emit(`_G[${key}] = ${item.name}`, globalIndent);
+                            else emit(`GlobalRemap(${key}, function() return ${item.name} end, function(value) ${item.name} = value end)`, globalIndent);
                         }
                     }
                     continue;
@@ -342,15 +350,15 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
                     ? ` ---@type ${convertJASSTypeToLua(declaration)}${isArray ? '[]' : ''}`
                     : '';
                 if (hasInitializer || visibility) {
-                    emit(`${leftHandSide}${hasInitializer ? `${assignmentGap}= ${value}` : ''}${annotation}`, 0);
-                } else if (annotation) emit(annotation, 0);
+                    emit(`${leftHandSide}${hasInitializer ? `${assignmentGap}= ${value}` : ''}${annotation}`, globalIndent);
+                } else if (annotation) emit(annotation, globalIndent);
                 else emit('', 0);
                 if (visibility === 'public' && options.publicPrefix) {
                     const key = options.publicPrefixExpression
                         ? `${options.publicPrefixExpression}${name}'`
                         : `'${options.publicPrefix}${name}'`;
-                    if (constant || isArray) emit(`_G[${key}] = ${name}`, 0);
-                    else emit(`GlobalRemap(${key}, function() return ${name} end, function(value) ${name} = value end)`, 0);
+                    if (constant || isArray) emit(`_G[${key}] = ${name}`, globalIndent);
+                    else emit(`GlobalRemap(${key}, function() return ${name} end, function(value) ${name} = value end)`, globalIndent);
                 }
                 continue;
             }

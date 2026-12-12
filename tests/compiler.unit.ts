@@ -155,6 +155,19 @@ endfunction
         expect(singleLocal).toContain('local         i = 0');
     });
 
+    it('keeps global declarations aligned with their source indentation inside a library', () => {
+        const code = compileSource([
+            'library Demo',
+            'globals',
+            '    private constant boolean FLAG = true',
+            'endglobals',
+            'endlibrary',
+        ].join('\n')).code;
+        expect(code).toContain("OnInit('Demo', function()");
+        expect(code).toContain('    local FLAG = true');
+        expect(code).not.toContain('\nlocal FLAG');
+    });
+
     it('places Emmy type hints beside their variable assignments', () => {
         const code = compileSource(`globals
     real SETTING__timeout = 0.03

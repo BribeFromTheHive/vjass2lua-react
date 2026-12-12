@@ -509,6 +509,7 @@ const renderNode = (
     if (node.kind === 'globals') {
         const code = compileJassLines(`globals\n${node.body}\nendglobals`, {
             ...options,
+            globalIndentOffset: context.indent * (options.spacing ?? 4),
             publicPrefix: context.publicPrefix,
             publicPrefixExpression: context.publicPrefix ? "SCOPE_PREFIX .. '" : undefined,
         });

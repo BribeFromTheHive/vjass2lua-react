@@ -45,10 +45,25 @@ describe('DamageEngine benchmark', () => {
         expect(output).toContain('Map makers should probably');
         const sourceLines = source.split(/\r?\n/u);
         const outputLines = output.split(/\r?\n/u);
+        const damageLibraryIndex = sourceLines.findIndex((line) => /^library DamageEngine\b/u.test(line.trim()));
+        const damageGlobalsIndex = sourceLines.findIndex((line, index) => index > damageLibraryIndex && /^globals\s*$/u.test(line.trim()));
+        const sourceGuiIndex = sourceLines.findIndex((line) => line.includes('private constant boolean USE_GUI'));
+        const outputInitIndex = outputLines.findIndex((line) => line.includes("OnInit('DamageEngine'"));
+        const outputScopePrefixIndex = outputLines.findIndex((line, index) => index > outputInitIndex && line.includes('local SCOPE_PREFIX'));
+        const outputGuiIndex = outputLines.findIndex((line) => /local USE_GUI\b/u.test(line));
+        expect(outputLines[outputGuiIndex].match(/^\s*/u)?.[0].length)
+            .toBe(sourceLines[sourceGuiIndex].match(/^\s*/u)?.[0].length);
+        const alignment = alignSourceLines(source, output);
+        expect(alignment.semanticRanges).toContainEqual(expect.objectContaining({
+            kind: 'library', sourceStartLine: damageLibraryIndex + 1,
+            outputStartLine: outputInitIndex + 1, outputEndLine: outputScopePrefixIndex + 1,
+        }));
+        expect(alignment.semanticRanges).toContainEqual(expect.objectContaining({
+            kind: 'globals', sourceStartLine: damageGlobalsIndex + 1, sourceMarker: true, outputMarker: false,
+        }));
         const sourceCommentLine = sourceLines.findIndex((line) => line.includes('Map makers should probably'));
         const outputCommentLine = outputLines.findIndex((line) => line.includes('Map makers should probably'));
         expect(outputCommentLine).toBeGreaterThanOrEqual(0);
-        const alignment = alignSourceLines(source, output);
         const sourceCondition = sourceLines.findIndex((line) => line.includes('if this.sourceType'));
         const outputCondition = outputLines.findIndex((line) => line.includes('if self.sourceType'));
         expect(alignment.sourceToOutput[sourceCondition]).toBe(outputCondition + 1);

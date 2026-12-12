@@ -10,12 +10,14 @@ export interface SourceAlignment {
 
 export interface SemanticSourceRange {
     id: string;
-    kind: 'function' | 'method';
+    kind: 'function' | 'method' | 'library' | 'globals';
     name: string;
     sourceStartLine: number;
     sourceEndLine: number;
     outputStartLine: number;
     outputEndLine: number;
+    sourceMarker?: boolean;
+    outputMarker?: boolean;
 }
 
 const normalizedLine = (line: string, owner?: string) => {
@@ -345,6 +347,25 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
     const mappedSource = sourceToOutput.slice(0, sourceLines.length).map((line) => line + 1);
     const mappedOutput = outputToSource.slice(0, outputLines.length).map((line) => line + 1);
     const semanticRanges: SemanticSourceRange[] = [];
+    for (let sourceIndex = 0; sourceIndex < sourceLines.length; sourceIndex += 1) {
+        const library = sourceLines[sourceIndex].trim().match(/^(?:(?:private|public)\s+)?library\s+(\w+)/iu);
+        if (library) {
+            const name = library[1];
+            const start = outputLines.findIndex((line) => new RegExp(`^OnInit\\('${name}',\\s*function\\(\\)`, 'iu').test(line.trim()));
+            if (start >= 0) {
+                let end = start;
+                while (end + 1 < outputLines.length && /^(?:Require(?:\.optional)?\s+|LIBRARY_[\w]+\s*=|local\s+SCOPE_(?:PREFIX|PRIVATE)\b)/iu.test(outputLines[end + 1].trim())) end += 1;
+                if (end > start) semanticRanges.push({ id: `library-${name}-${sourceIndex + 1}`, kind: 'library', name: name.toLowerCase(),
+                    sourceStartLine: sourceIndex + 1, sourceEndLine: sourceIndex + 1,
+                    outputStartLine: start + 1, outputEndLine: end + 1, sourceMarker: true, outputMarker: true });
+            }
+        }
+        if (/^globals\s*$/iu.test(sourceLines[sourceIndex].trim())) {
+            semanticRanges.push({ id: `globals-${sourceIndex + 1}`, kind: 'globals', name: 'globals',
+                sourceStartLine: sourceIndex + 1, sourceEndLine: sourceIndex + 1,
+                outputStartLine: 1, outputEndLine: 1, sourceMarker: true, outputMarker: false });
+        }
+    }
     const callableStart = /^(?:(?:private|public|static)\s+)*(function|method)\s+(?:operator\s+\S+|([\w]+))\s+takes\b/iu;
     for (let sourceIndex = 0; sourceIndex < sourceLines.length; sourceIndex += 1) {
         const match = sourceLines[sourceIndex].trim().match(callableStart);
@@ -371,7 +392,7 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
         if (sourceCount === outputCount) continue;
         semanticRanges.push({ id: `${kind}-${name}-${sourceIndex + 1}`, kind, name,
             sourceStartLine: sourceIndex + 1, sourceEndLine: sourceEndIndex + 1,
-            outputStartLine: outputHeaderIndex + 1, outputEndLine: outputEndIndex + 1 });
+            outputStartLine: outputHeaderIndex + 1, outputEndLine: outputEndIndex + 1, sourceMarker: true, outputMarker: true });
         sourceIndex = sourceEndIndex;
     }
     return { sourceToOutput: mappedSource, outputToSource: mappedOutput, semanticRanges };

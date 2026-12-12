@@ -141,3 +141,26 @@ test('semantic expansion ranges stay visible in stacked and side-by-side editor 
     await expect(sourceMarker).toBeVisible();
     await expect(luaMarker).toBeVisible();
 });
+
+test('library setup expansion and omitted globals delimiter get distinct semantic cues', async ({ page }) => {
+    await page.goto('/');
+    const source = page.getByTestId('jass-editor').locator('textarea.mobile-native-editor');
+    await source.fill([
+        'library Demo requires optional Other',
+        'globals',
+        '    private constant boolean FLAG = true',
+        'endglobals',
+        'endlibrary',
+    ].join('\n'));
+    await expect.poll(() => page.getByTestId('semantic-mapping-jass').locator('.semantic-mapping-range').count()).toBe(2);
+    await expect.poll(() => page.getByTestId('semantic-mapping-lua').locator('.semantic-mapping-range').count()).toBe(1);
+
+    const sourceMarkers = page.getByTestId('semantic-mapping-jass').locator('.semantic-mapping-range');
+    const luaMarker = page.getByTestId('semantic-mapping-lua').locator('.semantic-mapping-range');
+    const sourceHeights = await sourceMarkers.evaluateAll((elements) => elements.map((element) => Number.parseFloat((element as HTMLElement).style.height)));
+    const luaHeight = Number.parseFloat(await luaMarker.evaluate((element) => (element as HTMLElement).style.height));
+    expect(sourceHeights).toContain(19);
+    expect(luaHeight).toBeGreaterThan(19);
+    expect(await sourceMarkers.evaluateAll((elements) => elements.every((element) => getComputedStyle(element).pointerEvents === 'none'))).toBe(true);
+    await expect(luaMarker).toHaveCSS('pointer-events', 'none');
+});
