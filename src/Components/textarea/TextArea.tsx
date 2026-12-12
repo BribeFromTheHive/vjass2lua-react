@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type TouchEvent as ReactTouchEvent } from 'react';
 import EditorTabs from './EditorTabs.tsx';
 import EditorFooter from './EditorFooter.tsx';
 import { ConfigContext, type EditorTab } from '../../ConfigContext.ts';
@@ -21,6 +21,28 @@ type ScrollLink = {
     ignoreVerticalFor?: import('monaco-editor').editor.IStandaloneCodeEditor;
 };
 
+type TouchScrollDrag = {
+    kind: 'scrollbar' | 'minimap';
+    startY: number;
+    startThumbTop: number;
+    thumbTravel: number;
+    maxScrollTop: number;
+    minimapTop?: number;
+    minimapHeight?: number;
+    sliderGrab?: boolean;
+};
+
+type SemanticMarker = {
+    id: string;
+    kind: string;
+    top: number;
+    height: number;
+    name: string;
+    gutterVisible: boolean;
+    separatedBefore: boolean;
+    minimap?: { top: number; height: number; left: number };
+};
+
 const options = { selectOnLineNumbers: true, roundedSelection: false, readOnly: false,
     cursorStyle: 'line', automaticLayout: true, autoIndent: 'full', formatOnType: true, tabSize: 4,
     insertSpaces: true, detectIndentation: false, tabFocusMode: false } as const;
@@ -29,22 +51,32 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
     const context = useContext(ConfigContext);
     const currentContext = useRef(context);
     currentContext.current = context;
-    const [semanticMarkers, setSemanticMarkers] = useState<Array<{ id: string; kind: string; top: number; height: number; name: string }>>([]);
+    const [semanticMarkers, setSemanticMarkers] = useState<SemanticMarker[]>([]);
+    const [minimapZoomed, setMinimapZoomed] = useState(false);
     const alignmentRef = useRef(alignment);
     alignmentRef.current = alignment;
     const editorRef = useRef<import('monaco-editor').editor.IStandaloneCodeEditor | null>(null);
     const conversionTimer = useRef<number>();
+    const minimapRestoreTimer = useRef<number>();
+    const touchCleanupRef = useRef<Array<() => void>>([]);
+    const touchDragRef = useRef<{ editor: import('monaco-editor').editor.IStandaloneCodeEditor; drag: TouchScrollDrag } | null>(null);
     const editorLanguage = language === 'lua' ? 'lua' : 'jass';
     const compactEditor = navigator.maxTouchPoints > 0 || window.matchMedia('(max-width: 700px)').matches;
     const content = language === 'lua' ? tab?.source ?? '' : context.codeInput;
     const updateSemanticMarkers = useCallback(() => {
         const editor = editorRef.current;
         if (!editor) return;
+        const editorNode = editor.getDomNode();
+        const mountNode = editorNode?.parentElement;
+        const minimapNode = editorNode?.querySelector<HTMLElement>('.minimap');
+        const minimapBounds = minimapNode?.getBoundingClientRect();
+        const mountBounds = mountNode?.getBoundingClientRect();
+        const lineCount = Math.max(1, editor.getModel()?.getLineCount() ?? 1);
         const ranges = (alignmentRef.current?.semanticRanges ?? []).filter((range) =>
             language === 'lua' ? range.outputMarker !== false : range.sourceMarker !== false,
-        );
+        ).sort((left, right) => left.sourceStartLine - right.sourceStartLine);
         const viewportHeight = editor.getLayoutInfo().height;
-        const visibleMarkers = ranges.map((range) => {
+        const visibleMarkers = ranges.map((range, index) => {
             const anchorLine = language === 'lua' ? range.outputAnchorLine : range.sourceAnchorLine;
             const startLine = language === 'lua'
                 ? range.outputMarkerStartLine ?? anchorLine ?? range.outputStartLine
@@ -56,12 +88,38 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
             const lineHeight = Number.parseFloat(lineElement ? window.getComputedStyle(lineElement).lineHeight : '') || 19;
             const top = editor.getTopForLineNumber(startLine) - editor.getScrollTop();
             const height = lineHeight * Math.max(1, endLine - startLine + 1);
-            return { id: range.id, kind: range.kind, top, height, name: range.name };
-        }).filter((marker) => marker.top + marker.height >= -viewportHeight && marker.top <= viewportHeight * 2);
+            const sourceStart = range.sourceMarkerStartLine ?? range.sourceAnchorLine ?? range.sourceStartLine;
+            const sourceEnd = range.sourceMarkerEndLine ?? range.sourceAnchorLine ?? range.sourceEndLine;
+            const outputStart = range.outputMarkerStartLine ?? range.outputAnchorLine ?? range.outputStartLine;
+            const outputEnd = range.outputMarkerEndLine ?? range.outputAnchorLine ?? range.outputEndLine;
+            const previous = ranges[index - 1];
+            const previousSourceEnd = previous && (previous.sourceMarkerEndLine ?? previous.sourceAnchorLine ?? previous.sourceEndLine);
+            const previousOutputEnd = previous && (previous.outputMarkerEndLine ?? previous.outputAnchorLine ?? previous.outputEndLine);
+            const previousSourceStart = previous && (previous.sourceMarkerStartLine ?? previous.sourceAnchorLine ?? previous.sourceStartLine);
+            const previousOutputStart = previous && (previous.outputMarkerStartLine ?? previous.outputAnchorLine ?? previous.outputStartLine);
+            const separatedBefore = Boolean(previous && previousSourceEnd !== undefined && previousOutputEnd !== undefined &&
+                previousSourceStart !== undefined && previousOutputStart !== undefined &&
+                sourceStart === previousSourceEnd + 1 && outputStart === previousOutputEnd + 1);
+            const sourceSpan = sourceEnd - sourceStart + 1;
+            const outputSpan = outputEnd - outputStart + 1;
+            const miniStartLine = language === 'lua' ? outputStart : sourceStart;
+            const miniEndLine = language === 'lua' ? outputEnd : sourceEnd;
+            const minimap = minimapBounds && mountBounds && minimapBounds.height > 0 && sourceSpan !== outputSpan && {
+                top: minimapBounds.top - mountBounds.top + (miniStartLine - 1) / lineCount * minimapBounds.height,
+                height: Math.max(2, (miniEndLine - miniStartLine + 1) / lineCount * minimapBounds.height),
+                left: minimapBounds.right - mountBounds.left - 3,
+            };
+            const gutterVisible = top + height >= -viewportHeight && top <= viewportHeight * 2;
+            return { id: range.id, kind: range.kind, top, height, name: range.name, gutterVisible, separatedBefore, minimap: minimap || undefined };
+        }).filter((marker) => marker.gutterVisible || marker.minimap);
         setSemanticMarkers((previous) => {
             if (previous.length === visibleMarkers.length && previous.every((marker, index) => {
                 const next = visibleMarkers[index];
-                return marker.id === next.id && marker.kind === next.kind && Math.abs(marker.top - next.top) < 1 && Math.abs(marker.height - next.height) < 1;
+                return marker.id === next.id && marker.kind === next.kind && marker.gutterVisible === next.gutterVisible &&
+                    marker.separatedBefore === next.separatedBefore && Math.abs(marker.top - next.top) < 1 &&
+                    Math.abs(marker.height - next.height) < 1 && Math.abs((marker.minimap?.top ?? 0) - (next.minimap?.top ?? 0)) < 1 &&
+                    Math.abs((marker.minimap?.height ?? 0) - (next.minimap?.height ?? 0)) < 1 &&
+                    Math.abs((marker.minimap?.left ?? 0) - (next.minimap?.left ?? 0)) < 1;
             })) return previous;
             return visibleMarkers;
         });
@@ -80,6 +138,88 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         }
     }, [content, context.focusLine, language]);
     useEffect(() => () => window.clearTimeout(conversionTimer.current), []);
+    useEffect(() => () => touchCleanupRef.current.forEach((cleanup) => cleanup()), []);
+    useEffect(() => {
+        const onTouchMove = (event: TouchEvent) => {
+            const active = touchDragRef.current;
+            const touch = event.touches[0];
+            if (!active || !touch) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            const { editor, drag } = active;
+            if (drag.kind === 'minimap' && !drag.sliderGrab) {
+                const ratio = Math.min(1, Math.max(0, (touch.clientY - (drag.minimapTop ?? 0)) / (drag.minimapHeight ?? 1)));
+                editor.setScrollTop(ratio * drag.maxScrollTop);
+            } else {
+                const thumbTop = Math.min(drag.thumbTravel, Math.max(0, drag.startThumbTop + touch.clientY - drag.startY));
+                editor.setScrollTop(thumbTop / drag.thumbTravel * drag.maxScrollTop);
+            }
+        };
+        const onTouchEnd = () => {
+            const wasMinimap = touchDragRef.current?.drag.kind === 'minimap';
+            touchDragRef.current = null;
+            if (wasMinimap) {
+                window.clearTimeout(minimapRestoreTimer.current);
+                minimapRestoreTimer.current = window.setTimeout(() => {
+                    setMinimapZoomed(false);
+                    editorRef.current?.updateOptions({ minimap: { scale: 1, showSlider: compactEditor ? 'always' : 'mouseover' } });
+                }, 900);
+            }
+        };
+        document.addEventListener('touchmove', onTouchMove, { capture: true, passive: false });
+        document.addEventListener('touchend', onTouchEnd, true);
+        document.addEventListener('touchcancel', onTouchEnd, true);
+        return () => {
+            document.removeEventListener('touchmove', onTouchMove, true);
+            document.removeEventListener('touchend', onTouchEnd, true);
+            document.removeEventListener('touchcancel', onTouchEnd, true);
+        };
+    }, [compactEditor]);
+    const onEditorTouchStartCapture = (event: ReactTouchEvent<HTMLDivElement>) => {
+        const editor = editorRef.current;
+        const touch = event.touches[0];
+        const target = event.target instanceof Element ? event.target : null;
+        if (!editor || !touch || !target) return;
+        const minimap = target.closest<HTMLElement>('.minimap');
+        if (minimap) {
+            const bounds = minimap.getBoundingClientRect();
+            const sliderBounds = minimap.querySelector<HTMLElement>('.minimap-slider')?.getBoundingClientRect();
+            const sliderGrab = Boolean(sliderBounds && touch.clientX >= sliderBounds.left && touch.clientX <= sliderBounds.right &&
+                touch.clientY >= sliderBounds.top && touch.clientY <= sliderBounds.bottom);
+            const thumbTravel = Math.max(0, bounds.height - (sliderGrab ? sliderBounds?.height ?? 0 : 0));
+            const maxScrollTop = Math.max(0, editor.getScrollHeight() - editor.getLayoutInfo().height);
+            if (!thumbTravel || !maxScrollTop) return;
+            window.clearTimeout(minimapRestoreTimer.current);
+            setMinimapZoomed(true);
+            editor.updateOptions({ minimap: { scale: 2, showSlider: 'always' } });
+            touchDragRef.current = { editor, drag: {
+                kind: 'minimap', startY: touch.clientY,
+                startThumbTop: sliderGrab && sliderBounds ? sliderBounds.top - bounds.top : 0,
+                thumbTravel, maxScrollTop, minimapTop: bounds.top, minimapHeight: bounds.height, sliderGrab,
+            } };
+            event.preventDefault();
+            event.stopPropagation();
+            if (!sliderGrab) {
+                const ratio = Math.min(1, Math.max(0, (touch.clientY - bounds.top) / bounds.height));
+                editor.setScrollTop(ratio * maxScrollTop);
+            }
+            return;
+        }
+        const scrollbar = target.closest<HTMLElement>('.scrollbar.vertical:not(.invisible)');
+        const slider = scrollbar?.querySelector<HTMLElement>('.slider');
+        if (!scrollbar || !slider) return;
+        const trackBounds = scrollbar.getBoundingClientRect();
+        const thumbBounds = slider.getBoundingClientRect();
+        const thumbTravel = Math.max(0, trackBounds.height - thumbBounds.height);
+        const maxScrollTop = Math.max(0, editor.getScrollHeight() - editor.getLayoutInfo().height);
+        if (!thumbTravel || !maxScrollTop) return;
+        touchDragRef.current = { editor, drag: {
+            kind: 'scrollbar', startY: touch.clientY, startThumbTop: thumbBounds.top - trackBounds.top,
+            thumbTravel, maxScrollTop,
+        } };
+        event.preventDefault();
+        event.stopPropagation();
+    };
     const updateSource = (source: string) => {
         const ctx = currentContext.current;
         if (language !== 'jass' || source === ctx.codeInput) return;
@@ -104,14 +244,15 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
             </div>
         </div>
         <EditorTabs language={language} />
-        <div className="editor-shell" data-testid={language === 'lua' ? 'lua-editor' : 'jass-editor'} data-language={editorLanguage}>
+        <div className="editor-shell" data-testid={language === 'lua' ? 'lua-editor' : 'jass-editor'} data-language={editorLanguage} data-minimap-zoomed={minimapZoomed}
+            onTouchStartCapture={onEditorTouchStartCapture}>
             <div className="editor-mount">
                 <MonacoEditor width="100%" height="100%" language={editorLanguage}
                     path={`file:///workspace/${language}/${tab?.id ?? (language === 'lua' ? 'empty' : context.activeTabId)}`}
                     theme={language === 'lua' ? 'vs-dark' : 'vjass-dark'} value={content}
                     options={{ ...options, contextmenu: true, readOnly: language === 'lua', wordWrap: 'off',
                         fontSize: compactEditor ? 16 : 14,
-                        minimap: { enabled: !compactEditor },
+                        minimap: { enabled: true, scale: minimapZoomed ? 2 : 1, showSlider: compactEditor ? 'always' : 'mouseover' },
                         overviewRulerLanes: compactEditor ? 0 : 3,
                         scrollbar: {
                             vertical: compactEditor ? 'visible' : 'auto',
@@ -123,53 +264,40 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                         editorRef.current = editor;
                         updateSemanticMarkers();
                         const editorNode = editor.getDomNode();
-                        let verticalTouchDrag: { startY: number; startThumbTop: number; thumbTravel: number; maxScrollTop: number } | undefined;
-                        const onVerticalScrollbarTouchStart = (event: TouchEvent) => {
+                        const zoomMinimap = (zoomed: boolean) => {
+                            window.clearTimeout(minimapRestoreTimer.current);
+                            setMinimapZoomed(zoomed);
+                            editor.updateOptions({ minimap: { scale: zoomed ? 2 : 1, showSlider: compactEditor ? 'always' : 'mouseover' } });
+                        };
+                        const restoreMinimapZoomSoon = () => {
+                            window.clearTimeout(minimapRestoreTimer.current);
+                            minimapRestoreTimer.current = window.setTimeout(() => zoomMinimap(false), 900);
+                        };
+                        const onMinimapPointerOver = (event: PointerEvent) => {
                             const target = event.target;
-                            if (!(target instanceof Element) || !editorNode?.contains(target)) return;
-                            const touch = event.touches[0];
-                            if (!touch) return;
-                            const scrollbar = target.closest<HTMLElement>('.scrollbar.vertical:not(.invisible)') ??
-                                [...editorNode.querySelectorAll<HTMLElement>('.scrollbar.vertical')].find((candidate) => {
-                                    if (candidate.classList.contains('invisible')) return false;
-                                    const bounds = candidate.getBoundingClientRect();
-                                    return touch.clientX >= bounds.left && touch.clientX <= bounds.right &&
-                                        touch.clientY >= bounds.top && touch.clientY <= bounds.bottom;
-                                });
-                            const slider = scrollbar?.querySelector<HTMLElement>('.slider');
-                            if (!slider || !scrollbar) return;
-                            const trackBounds = scrollbar.getBoundingClientRect();
-                            const thumbBounds = slider.getBoundingClientRect();
-                            const thumbTravel = Math.max(0, trackBounds.height - thumbBounds.height);
-                            const maxScrollTop = Math.max(0, editor.getScrollHeight() - editor.getLayoutInfo().height);
-                            if (!thumbTravel || !maxScrollTop) return;
-                            verticalTouchDrag = {
-                                startY: touch.clientY,
-                                startThumbTop: thumbBounds.top - trackBounds.top,
-                                thumbTravel,
-                                maxScrollTop,
-                            };
+                            if (target instanceof Element && target.closest('.minimap-slider')) zoomMinimap(true);
                         };
-                        const onVerticalScrollbarTouchMove = (event: TouchEvent) => {
-                            const drag = verticalTouchDrag;
-                            const touch = event.touches[0];
-                            if (!drag || !touch) return;
-                            event.preventDefault();
-                            event.stopImmediatePropagation();
-                            const thumbTop = Math.min(drag.thumbTravel, Math.max(0, drag.startThumbTop + touch.clientY - drag.startY));
-                            editor.setScrollTop(thumbTop / drag.thumbTravel * drag.maxScrollTop);
+                        const onMinimapPointerOut = (event: PointerEvent) => {
+                            const target = event.target;
+                            const related = event.relatedTarget;
+                            if (!(target instanceof Element) || !target.closest('.minimap')) return;
+                            if (related instanceof Element && related.closest('.minimap-slider')) return;
+                            const minimap = target.closest('.minimap');
+                            if (related instanceof Element && minimap?.contains(related)) return;
+                            restoreMinimapZoomSoon();
                         };
-                        const endVerticalScrollbarTouch = () => { verticalTouchDrag = undefined; };
                         if (editorNode) {
-                            document.addEventListener('touchstart', onVerticalScrollbarTouchStart, { capture: true, passive: true });
-                            document.addEventListener('touchmove', onVerticalScrollbarTouchMove, { capture: true, passive: false });
-                            document.addEventListener('touchend', endVerticalScrollbarTouch, true);
-                            document.addEventListener('touchcancel', endVerticalScrollbarTouch, true);
+                            touchCleanupRef.current.forEach((cleanup) => cleanup());
+                            touchCleanupRef.current = [];
+                            editorNode.addEventListener('pointerover', onMinimapPointerOver);
+                            editorNode.addEventListener('pointerout', onMinimapPointerOut);
+                            touchCleanupRef.current.push(() => {
+                                editorNode.removeEventListener('pointerover', onMinimapPointerOver);
+                                editorNode.removeEventListener('pointerout', onMinimapPointerOut);
+                            });
                             editor.onDidDispose(() => {
-                                document.removeEventListener('touchstart', onVerticalScrollbarTouchStart, true);
-                                document.removeEventListener('touchmove', onVerticalScrollbarTouchMove, true);
-                                document.removeEventListener('touchend', endVerticalScrollbarTouch, true);
-                                document.removeEventListener('touchcancel', endVerticalScrollbarTouch, true);
+                                if (editorRef.current === editor) editorRef.current = null;
+                                window.clearTimeout(minimapRestoreTimer.current);
                             });
                         }
                         editor.onDidLayoutChange(updateSemanticMarkers);
@@ -377,7 +505,14 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                         });
                     }} />
                 <div className={'semantic-mapping-gutter semantic-mapping-' + language} aria-hidden="true" data-testid={`semantic-mapping-${language}`}>
-                    {semanticMarkers.map((marker) => <span key={marker.id} data-range-id={marker.id} data-range-kind={marker.kind} className="semantic-mapping-range" title={`${marker.name} semantic mapping`} style={{ top: marker.top, height: marker.height }} />)}
+                    {semanticMarkers.map((marker) => <Fragment key={marker.id}>
+                        {marker.gutterVisible && <span data-range-id={marker.id} data-range-kind={marker.kind}
+                            className={'semantic-mapping-range' + (marker.separatedBefore ? ' semantic-mapping-separated' : '')}
+                            title={`${marker.name} semantic mapping`} style={{ top: marker.top, height: marker.height }} />}
+                        {marker.minimap && <span data-minimap-range-id={marker.id} data-range-kind={marker.kind}
+                            className={'semantic-minimap-indicator' + (marker.separatedBefore ? ' semantic-mapping-separated' : '')}
+                            style={{ top: marker.minimap.top, height: marker.minimap.height, left: marker.minimap.left }} />}
+                    </Fragment>)}
                 </div>
             </div>
         </div>
@@ -385,7 +520,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
 }
 
 function SemanticMappingConnectors({ alignment }: { alignment?: SourceAlignment }) {
-    const [geometry, setGeometry] = useState<{ width: number; height: number; paths: Array<{ id: string; d: string }> }>({ width: 0, height: 0, paths: [] });
+    const [geometry, setGeometry] = useState<{ width: number; height: number; paths: Array<{ id: string; d: string; separatorD?: string }> }>({ width: 0, height: 0, paths: [] });
     useEffect(() => {
         const workspace = document.querySelector<HTMLElement>('.editor-workspace');
         if (!workspace) return;
@@ -429,8 +564,8 @@ function SemanticMappingConnectors({ alignment }: { alignment?: SourceAlignment 
                     const [outputStart, outputEnd] = markerLineRange(range, 'output');
                     return parentSourceStart <= sourceStart && parentSourceEnd >= sourceEnd &&
                         parentOutputStart <= outputStart && parentOutputEnd >= outputEnd;
-                }));
-                const paths = connectorRanges.flatMap((range) => {
+                })).sort((left, right) => markerLineRange(left, 'source')[0] - markerLineRange(right, 'source')[0]);
+                const rawPaths = connectorRanges.flatMap((range) => {
                     const sourceMarker = sourceMarkers.get(range.id);
                     const outputMarker = outputMarkers.get(range.id);
                     if (!sourceMarker || !outputMarker) return [];
@@ -445,11 +580,24 @@ function SemanticMappingConnectors({ alignment }: { alignment?: SourceAlignment 
                     const outputTop = Math.max(outputBounds.top, Math.min(outputBounds.bottom, output.top)) - bounds.top;
                     const outputBottom = Math.max(outputBounds.top, Math.min(outputBounds.bottom, output.bottom)) - bounds.top;
                     const curve = Math.min(20, Math.max(8, (x2 - x1) * 0.45));
-                    return [{ id: range.id, d: `M ${x1} ${sourceTop} C ${x1 + curve} ${sourceTop}, ${x2 - curve} ${outputTop}, ${x2} ${outputTop} L ${x2} ${outputBottom} C ${x2 - curve} ${outputBottom}, ${x1 + curve} ${sourceBottom}, ${x1} ${sourceBottom} Z` }];
+                    const [sourceStart, sourceEnd] = markerLineRange(range, 'source');
+                    const [outputStart, outputEnd] = markerLineRange(range, 'output');
+                    return [{ id: range.id, d: `M ${x1} ${sourceTop} C ${x1 + curve} ${sourceTop}, ${x2 - curve} ${outputTop}, ${x2} ${outputTop} L ${x2} ${outputBottom} C ${x2 - curve} ${outputBottom}, ${x1 + curve} ${sourceBottom}, ${x1} ${sourceBottom} Z`,
+                        sourceStart, sourceEnd, outputStart, outputEnd, sourceTop, sourceBottom, outputTop, outputBottom, x1, x2, curve }];
+                });
+                const paths = rawPaths.map((path, index) => {
+                    const next = rawPaths[index + 1];
+                    if (!next || path.sourceEnd + 1 !== next.sourceStart || path.outputEnd + 1 !== next.outputStart) return { id: path.id, d: path.d };
+                    const sourceY = (path.sourceBottom + next.sourceTop) / 2;
+                    const outputY = (path.outputBottom + next.outputTop) / 2;
+                    const separatorCurve = Math.min(20, Math.max(8, (path.x2 - path.x1) * 0.45));
+                    return { id: path.id, d: path.d,
+                        separatorD: `M ${path.x1} ${sourceY} C ${path.x1 + separatorCurve} ${sourceY}, ${path.x2 - separatorCurve} ${outputY}, ${path.x2} ${outputY}` };
                 });
                 setGeometry((current) => {
                     const unchanged = current.width === bounds.width && current.height === bounds.height && current.paths.length === paths.length &&
-                        current.paths.every((path, index) => path.id === paths[index]?.id && path.d === paths[index]?.d);
+                        current.paths.every((path, index) => path.id === paths[index]?.id && path.d === paths[index]?.d &&
+                            path.separatorD === paths[index]?.separatorD);
                     return unchanged ? current : { width: bounds.width, height: bounds.height, paths };
                 });
             });
@@ -469,7 +617,10 @@ function SemanticMappingConnectors({ alignment }: { alignment?: SourceAlignment 
         <defs><linearGradient id="semantic-mapping-gradient" x1="0" x2="1" y1="0" y2="0">
             <stop offset="0%" stopColor="#73b88d" /><stop offset="100%" stopColor="#73b88d" />
         </linearGradient></defs>
-        {geometry.paths.map((path) => <path key={path.id} data-range-id={path.id} d={path.d} className="semantic-mapping-connector" />)}
+        {geometry.paths.map((path) => <Fragment key={path.id}>
+            <path data-range-id={path.id} d={path.d} className="semantic-mapping-connector" />
+            {path.separatorD && <path d={path.separatorD} data-separates-after={path.id} className="semantic-mapping-separator" />}
+        </Fragment>)}
     </svg>;
 }
 

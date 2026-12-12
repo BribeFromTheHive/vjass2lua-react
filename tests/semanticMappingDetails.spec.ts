@@ -2,6 +2,26 @@ import { expect, test } from '@playwright/test';
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
+test('adjacent public globals are separated inside their semantic tissue', async ({ page }) => {
+    await page.goto('/');
+    const sourceInput = page.getByTestId('jass-editor').locator('.monaco-editor textarea.inputarea');
+    await sourceInput.focus();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText([
+        'library Demo',
+        'globals',
+        '    public constant integer FILTER_0 = 0',
+        '    public constant integer FILTER_1 = 1',
+        'endglobals',
+        'endlibrary',
+    ].join('\n'));
+    await page.keyboard.press('Control+Home');
+    await expect(page.getByRole('status')).toContainText('Converted Demo to Lua.');
+    const separator = page.locator('.semantic-mapping-separator[data-separates-after="global-FILTER_0-3"]');
+    await expect(separator).toHaveCount(1);
+    await expect(separator).toHaveCSS('stroke-width', '1.5px');
+});
+
 test('public global aliases map one-to-two and preserve struct scroll headroom', async ({ page }) => {
     await page.goto('/');
     const sourceEditor = page.getByTestId('jass-editor');
@@ -36,6 +56,18 @@ test('public global aliases map one-to-two and preserve struct scroll headroom',
     if (!sourceGlobalBox || !luaGlobalBox) throw new Error('Public global mapping markers are not visible.');
     expect(luaGlobalBox.height).toBeGreaterThan(sourceGlobalBox.height * 1.7);
     await expect(sourceGlobal).toHaveCSS('background-color', 'rgb(182, 109, 114)');
+    const sourceGlobal2 = page.getByTestId('semantic-mapping-jass').locator('[data-range-id="global-FILTER_1-4"]');
+    const luaGlobal2 = page.getByTestId('semantic-mapping-lua').locator('[data-range-id="global-FILTER_1-4"]');
+    await expect(sourceGlobal2).toHaveClass(/semantic-mapping-separated/u);
+    await expect(luaGlobal2).toHaveClass(/semantic-mapping-separated/u);
+    await expect(sourceGlobal2).toHaveCSS('border-top-width', '1px');
+    await expect(luaGlobal2).toHaveCSS('border-top-width', '1px');
+    const sourceMinimapIndicator = page.getByTestId('semantic-mapping-jass').locator('[data-minimap-range-id="global-FILTER_0-3"]');
+    const luaMinimapIndicator = page.getByTestId('semantic-mapping-lua').locator('[data-minimap-range-id="global-FILTER_0-3"]');
+    await expect(sourceMinimapIndicator).toHaveCSS('background-color', 'rgb(182, 109, 114)');
+    await expect(luaMinimapIndicator).toHaveCSS('background-color', 'rgb(99, 155, 121)');
+    await expect(sourceMinimapIndicator).toBeVisible();
+    await expect(luaMinimapIndicator).toBeVisible();
     await page.screenshot({ path: 'test-results/semantic-mapping-1-to-2-top.png' });
 
     const sourceStruct = sourceEditor.locator('.view-line').filter({ hasText: 'public struct retrofade' }).first();

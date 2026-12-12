@@ -77,8 +77,13 @@
 .semantic-mapping-range { position: absolute; width: 3px; min-height: 18px; border-radius: 0; opacity: .9; pointer-events: none; }
 .semantic-mapping-jass .semantic-mapping-range { right: 0; background: #b66d72; }
 .semantic-mapping-lua .semantic-mapping-range { left: 0; background: #639b79; }
+.semantic-mapping-separated { border-top: 1.5px solid rgba(20, 25, 29, .95); box-sizing: border-box; }
+.semantic-minimap-indicator { position: absolute; z-index: 3; width: 3px; min-height: 2px; opacity: .95; pointer-events: none; }
+.semantic-mapping-jass .semantic-minimap-indicator { background: #b66d72; }
+.semantic-mapping-lua .semantic-minimap-indicator { background: #639b79; }
 .semantic-mapping-connectors { position: absolute; z-index: 6; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .semantic-mapping-connector { fill: url(#semantic-mapping-gradient); fill-opacity: .2; stroke: none; pointer-events: none; }
+.semantic-mapping-separator { fill: none; stroke: rgba(18, 24, 28, .9); stroke-width: 1.5; pointer-events: none; }
 
 .editor-shell .monaco-editor {
     width: 100% !important;
@@ -86,7 +91,8 @@
 
 @media (max-width: 700px) {
     .editor-shell .monaco-editor .decorationsOverviewRuler { pointer-events: none; }
-    .editor-shell .monaco-editor .scrollbar.vertical { touch-action: none; }
+    .editor-shell .monaco-editor .scrollbar.vertical,
+    .editor-shell .monaco-editor .minimap { touch-action: none; }
     #root { padding: 0.5rem; }
     .app-header { gap: .65rem; padding: .7rem .75rem; }
     .app-header p { font-size: .8rem; }
