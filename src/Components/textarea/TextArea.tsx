@@ -3,7 +3,7 @@ import EditorTabs from './EditorTabs.tsx';
 import EditorFooter from './EditorFooter.tsx';
 import { ConfigContext, type EditorTab } from '../../ConfigContext.ts';
 import MonacoEditor from '@monaco-editor/react';
-import { getJassBuiltinFunctionRanges, registerJassLanguage } from '../../editor/jassLanguage.ts';
+import { getJassBuiltinFunctionRanges, getJassClosingKeywordOutdentEdit, registerJassLanguage } from '../../editor/jassLanguage.ts';
 import { getLuaBuiltinRanges, registerLuaLanguage } from '../../editor/luaLanguage.ts';
 import { isGeneratedLua } from '../../parsing-modules/transcompile.ts';
 import { compileSource } from '../../parsing-modules/compiler.ts';
@@ -135,6 +135,15 @@ function EditorPane({ language, tab, scrollLink }: { language: EditorTab['langua
                         editor.onDidChangeModelContent((change) => {
                             updateApiHighlights();
                             if (change.isFlush) return;
+                            if (language === 'jass' && change.changes.some(({ text }) => /[ndteyspf]$/iu.test(text))) {
+                                window.requestAnimationFrame(() => {
+                                    const position = editor.getPosition();
+                                    const model = editor.getModel();
+                                    if (!position || !model) return;
+                                    const edit = getJassClosingKeywordOutdentEdit(monaco, model, position.lineNumber);
+                                    if (edit) editor.executeEdits('vjass-mobile-outdent', [edit]);
+                                });
+                            }
                             if (language === 'jass' && change.changes.some(({ text }) => text === '}')) {
                                 const position = editor.getPosition();
                                 const model = editor.getModel();

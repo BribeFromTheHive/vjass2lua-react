@@ -5,6 +5,28 @@ let registered = false;
 const nativeFunctionNames = new Set(commonNativeFunctions.map((name) => name.toLowerCase()));
 const blizzardFunctionNames = new Set(blizzardFunctions.map((name) => name.toLowerCase()));
 const jassGlobalNames = new Set([...commonJassGlobals, ...blizzardGlobals].map((name) => name.toLowerCase()));
+const closingBlockPattern = /^\s*(?:end(?:function|method|struct|module|interface|library|scope|globals|loop)|endif)\s*$/iu;
+
+export const getJassClosingKeywordOutdentEdit = (
+    monaco: typeof import('monaco-editor'),
+    model: import('monaco-editor').editor.ITextModel,
+    lineNumber: number,
+): import('monaco-editor').languages.TextEdit | undefined => {
+    const line = model.getLineContent(lineNumber);
+    if (!closingBlockPattern.test(line)) return undefined;
+    const firstContentColumn = model.getLineFirstNonWhitespaceColumn(lineNumber);
+    if (firstContentColumn <= 1) return undefined;
+    const indentation = line.slice(0, firstContentColumn - 1);
+    const { insertSpaces, tabSize } = model.getOptions();
+    const indentUnit = insertSpaces ? ' '.repeat(tabSize) : '\t';
+    const nextIndentation = indentation.endsWith(indentUnit)
+        ? indentation.slice(0, -indentUnit.length)
+        : indentation.replace(/[ \t]{1,4}$/u, '');
+    return {
+        range: new monaco.Range(lineNumber, 1, lineNumber, firstContentColumn),
+        text: nextIndentation,
+    };
+};
 
 export const getJassBuiltinFunctionRanges = (source: string) => scanSource(source)
     .filter((token) => token.kind === 'word' && (nativeFunctionNames.has(token.text.toLowerCase()) || blizzardFunctionNames.has(token.text.toLowerCase())))
@@ -160,21 +182,8 @@ export const registerJassLanguage = (monaco: typeof import('monaco-editor')) => 
     monaco.languages.registerOnTypeFormattingEditProvider('jass', {
         autoFormatTriggerCharacters: ['n', 'd', 't', 'e', 'y', 's', 'p', 'f'],
         provideOnTypeFormattingEdits(model, position, _character) {
-            const lineNumber = position.lineNumber;
-            const line = model.getLineContent(lineNumber);
-            if (!/^\s*(?:end(?:function|method|struct|module|interface|library|scope|globals|loop)|endif)\s*$/iu.test(line)) return [];
-            const firstContentColumn = model.getLineFirstNonWhitespaceColumn(lineNumber);
-            if (firstContentColumn <= 1) return [];
-            const indentation = line.slice(0, firstContentColumn - 1);
-            const { insertSpaces, tabSize } = model.getOptions();
-            const indentUnit = insertSpaces ? ' '.repeat(tabSize) : '\t';
-            const nextIndentation = indentation.endsWith(indentUnit)
-                ? indentation.slice(0, -indentUnit.length)
-                : indentation.replace(/[ \t]{1,4}$/u, '');
-            return [{
-                range: new monaco.Range(lineNumber, 1, lineNumber, firstContentColumn),
-                text: nextIndentation,
-            }];
+            const edit = getJassClosingKeywordOutdentEdit(monaco, model, position.lineNumber);
+            return edit ? [edit] : [];
         },
     });
     registered = true;
