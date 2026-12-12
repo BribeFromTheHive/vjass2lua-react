@@ -84,12 +84,13 @@
 .semantic-mapping-connectors { position: absolute; z-index: 6; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .semantic-mapping-connector { fill: url(#semantic-mapping-gradient); fill-opacity: .2; stroke: none; pointer-events: none; }
 .semantic-mapping-separator { fill: none; stroke: rgba(18, 24, 28, .9); stroke-width: 1.5; pointer-events: none; }
-.touch-selection-menu { position: fixed; z-index: 10020; display: grid; width: min(212px, calc(100vw - 16px)); padding: 5px; gap: 2px; border: 1px solid #536078; border-radius: 8px; background: #202734; color: #edf2fa; box-shadow: 0 8px 26px rgba(0, 0, 0, .45); }
-.touch-selection-menu button { min-height: 42px; padding: 8px 11px; border: 0; border-radius: 5px; background: transparent; color: inherit; text-align: left; font: inherit; touch-action: manipulation; }
+.touch-selection-menu { position: fixed; z-index: 2147483647; isolation: isolate; display: grid; box-sizing: border-box; width: min(232px, calc(100vw - 16px)); max-height: min(320px, calc(100dvh - 16px)); overflow-y: auto; overscroll-behavior: contain; padding: 5px; gap: 2px; border: 1px solid #536078; border-radius: 8px; background: #202734; color: #edf2fa; box-shadow: 0 8px 26px rgba(0, 0, 0, .45); pointer-events: auto; }
+.touch-selection-menu button { display: flex; align-items: center; box-sizing: border-box; width: 100%; min-width: 0; min-height: 42px; padding: 8px 11px; border: 0; border-radius: 5px; background: transparent; color: inherit; text-align: left; font: inherit; touch-action: manipulation; }
 .touch-selection-menu button:active,
 .touch-selection-menu button:focus-visible { background: #38465c; outline: 2px solid #82aef5; }
-.touch-selection-handle { position: fixed; z-index: 10021; width: 24px; height: 24px; padding: 0; border: 2px solid #d5e5ff; border-radius: 50%; background: #5288db; box-shadow: 0 1px 5px rgba(0, 0, 0, .6); touch-action: none; }
-.touch-selection-handle::after { position: absolute; top: -13px; left: 9px; width: 2px; height: 14px; background: #5288db; content: ''; }
+.touch-selection-handle { position: fixed; z-index: 2147483646; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; touch-action: none; }
+.touch-selection-handle::before { position: absolute; top: 14px; left: 14px; width: 16px; height: 16px; border: 2px solid #d5e5ff; border-radius: 50%; background: #5288db; box-shadow: 0 1px 5px rgba(0, 0, 0, .6); content: ''; }
+.touch-selection-handle::after { position: absolute; top: 2px; left: 21px; width: 2px; height: 15px; background: #5288db; content: ''; }
 
 .editor-shell .monaco-editor {
     width: 100% !important;

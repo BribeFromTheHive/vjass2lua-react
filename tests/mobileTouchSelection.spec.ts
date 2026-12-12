@@ -20,10 +20,21 @@ async function tapAt(page: Page, x: number, y: number) {
     await page.touchscreen.tap(x, y);
 }
 
-async function wordPoint(pane: Locator, lineText: string, word: string) {
+async function dispatchLongPress(page: Page, point: { x: number; y: number }) {
+    await page.evaluate(({ x, y }) => {
+        const target = document.elementFromPoint(x, y);
+        if (!target) throw new Error('Touch point did not hit editor text.');
+        const touch = { identifier: 1, target, clientX: x, clientY: y, screenX: x, screenY: y };
+        const event = new Event('touchstart', { bubbles: true, cancelable: true });
+        Object.defineProperties(event, { touches: { value: [touch] }, targetTouches: { value: [touch] }, changedTouches: { value: [touch] } });
+        target.dispatchEvent(event);
+    }, point);
+}
+
+async function wordPoint(pane: Locator, lineText: string, word: string, edge: 'start' | 'center' | 'end' = 'center') {
     const line = pane.locator('.view-line').filter({ hasText: lineText }).first();
     await line.scrollIntoViewIfNeeded();
-    return line.evaluate((line, targetWord) => {
+    return line.evaluate((line, { targetWord, edge }) => {
         const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) {
             const node = walker.currentNode as Text;
@@ -33,10 +44,28 @@ async function wordPoint(pane: Locator, lineText: string, word: string) {
             range.setStart(node, offset);
             range.setEnd(node, offset + targetWord.length);
             const rect = range.getBoundingClientRect();
-            return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+            return { x: edge === 'start' ? rect.left + 1 : edge === 'end' ? rect.right - 1 : rect.left + rect.width / 2,
+                y: rect.top + rect.height / 2 };
         }
         throw new Error(`Could not find ${targetWord} in rendered source line.`);
-    }, word);
+    }, { targetWord: word, edge });
+}
+
+async function dragHandle(page: Page, edge: 'start' | 'end', destination: { x: number; y: number }) {
+    const handle = page.getByTestId(`touch-selection-handle-${edge}`);
+    const bounds = await handle.boundingBox();
+    if (!bounds) throw new Error(`${edge} selection handle was not rendered.`);
+    await page.evaluate(({ edge, startX, startY, endX, endY }) => {
+        const element = document.querySelector<HTMLElement>(`[data-testid="touch-selection-handle-${edge}"]`);
+        if (!element) throw new Error(`Missing ${edge} selection handle.`);
+        const dispatch = (target: EventTarget, type: string, x: number, y: number) => target.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, cancelable: true, pointerId: 31, pointerType: 'touch', isPrimary: true,
+            clientX: x, clientY: y, buttons: type === 'pointerup' ? 0 : 1,
+        }));
+        dispatch(element, 'pointerdown', startX, startY);
+        dispatch(element, 'pointermove', endX, endY);
+        dispatch(element, 'pointerup', endX, endY);
+    }, { edge, startX: bounds.x + bounds.width / 2, startY: bounds.y + bounds.height / 2, endX: destination.x, endY: destination.y });
 }
 
 test.describe('mobile touch selection', () => {
@@ -70,21 +99,28 @@ test.describe('mobile touch selection', () => {
         expect(Math.abs(end.x - start.x)).toBeLessThan(70);
 
         const nextWord = await wordPoint(pane, 'function foo takes nothing returns nothing', 'returns');
-        await page.evaluate(({ x, y, targetX, targetY }) => {
-            const handle = document.querySelector<HTMLElement>('[data-testid="touch-selection-handle-end"]');
-            if (!handle) throw new Error('Selection end handle was not rendered.');
-            const pointer = (type: string, clientX: number, clientY: number) => handle.dispatchEvent(new PointerEvent(type, {
-                bubbles: true, cancelable: true, pointerId: 9, pointerType: 'touch', isPrimary: true,
-                clientX, clientY, buttons: type === 'pointerup' ? 0 : 1,
-            }));
-            pointer('pointerdown', x, y);
-            pointer('pointermove', targetX, targetY);
-            pointer('pointerup', targetX, targetY);
-        }, { x: end.x + end.width / 2, y: end.y + end.height / 2, targetX: nextWord.x, targetY: nextWord.y });
+        await dragHandle(page, 'end', nextWord);
         const draggedEnd = await page.getByTestId('touch-selection-handle-end').boundingBox();
         if (!draggedEnd) throw new Error('Dragged selection handle was not rendered.');
         expect(Math.abs(draggedEnd.x + draggedEnd.width / 2 - nextWord.x)).toBeLessThan(90);
         expect(draggedEnd.x).toBeGreaterThan(end.x + 20);
+
+        const fooEnd = await wordPoint(pane, 'function foo takes nothing returns nothing', 'foo', 'end');
+        await dragHandle(page, 'end', fooEnd);
+        const reducedEnd = await page.getByTestId('touch-selection-handle-end').boundingBox();
+        if (!reducedEnd) throw new Error('Reduced selection end handle was not rendered.');
+        expect(Math.abs(reducedEnd.x + reducedEnd.width / 2 - fooEnd.x)).toBeLessThan(90);
+
+        const functionStart = await wordPoint(pane, 'function foo takes nothing returns nothing', 'function', 'start');
+        await dragHandle(page, 'start', functionStart);
+        const expandedStart = await page.getByTestId('touch-selection-handle-start').boundingBox();
+        if (!expandedStart) throw new Error('Expanded selection start handle was not rendered.');
+        expect(expandedStart.x).toBeLessThan(reducedEnd.x - 20);
+        const fooStart = await wordPoint(pane, 'function foo takes nothing returns nothing', 'foo', 'start');
+        await dragHandle(page, 'start', fooStart);
+        const reducedStart = await page.getByTestId('touch-selection-handle-start').boundingBox();
+        if (!reducedStart) throw new Error('Reduced selection start handle was not rendered.');
+        expect(reducedStart.x).toBeGreaterThan(expandedStart.x + 20);
     });
 
     test('triple tap selects a whole line', async ({ page }) => {
@@ -105,21 +141,52 @@ test.describe('mobile touch selection', () => {
     test('long press opens touch actions and Select all selects the document', async ({ page }) => {
         const pane = await enterSource(page);
         const point = await wordPoint(pane, 'function foo takes nothing returns nothing', 'foo');
-        await page.evaluate(({ x, y }) => {
-            const target = document.elementFromPoint(x, y);
-            if (!target) throw new Error('Touch point did not hit editor text.');
-            const touch = { identifier: 1, target, clientX: x, clientY: y, screenX: x, screenY: y };
-            const event = new Event('touchstart', { bubbles: true, cancelable: true });
-            Object.defineProperties(event, { touches: { value: [touch] }, targetTouches: { value: [touch] }, changedTouches: { value: [touch] } });
-            target.dispatchEvent(event);
-        }, point);
+        await dispatchLongPress(page, point);
         await expect(page.getByTestId('touch-selection-menu')).toBeVisible({ timeout: 1500 });
-        await page.getByRole('menuitem', { name: 'Select all' }).click();
+        const selectAllButton = page.getByRole('menuitem', { name: 'Select all' });
+        const selectAllBounds = await selectAllButton.boundingBox();
+        if (!selectAllBounds) throw new Error('Select all menu item was not rendered.');
+        const blankSpace = { x: selectAllBounds.x + selectAllBounds.width - 8, y: selectAllBounds.y + selectAllBounds.height / 2 };
+        expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.touch-selection-menu button')?.textContent?.trim(), blankSpace))
+            .toBe('Select all');
+        await tapAt(page, blankSpace.x, blankSpace.y);
         await expect(page.getByTestId('touch-selection-handle-start')).toBeVisible();
         const start = await page.getByTestId('touch-selection-handle-start').boundingBox();
         const end = await page.getByTestId('touch-selection-handle-end').boundingBox();
         if (!start || !end) throw new Error('Select all handles did not have screen positions.');
         expect(end.y).toBeGreaterThan(start.y);
+    });
+
+    test('typing dismisses a long-press menu', async ({ page }) => {
+        const pane = await enterSource(page);
+        const point = await wordPoint(pane, 'function foo takes nothing returns nothing', 'foo');
+        await dispatchLongPress(page, point);
+        await expect(page.getByTestId('touch-selection-menu')).toBeVisible({ timeout: 1500 });
+        await page.keyboard.type('x');
+        await expect(page.getByTestId('touch-selection-menu')).toHaveCount(0);
+        await expect(pane.locator('.view-lines')).toContainText('function x takes nothing returns nothing');
+    });
+
+    test('opening the menu on an existing selection preserves its range', async ({ page }) => {
+        const pane = await enterSource(page);
+        const point = await wordPoint(pane, 'function foo takes nothing returns nothing', 'foo');
+        await tapAt(page, point.x, point.y);
+        await page.waitForTimeout(70);
+        await tapAt(page, point.x, point.y);
+        await expect(page.getByTestId('touch-selection-handle-start')).toBeVisible();
+        const initialStart = await page.getByTestId('touch-selection-handle-start').boundingBox();
+        const initialEnd = await page.getByTestId('touch-selection-handle-end').boundingBox();
+        if (!initialStart || !initialEnd) throw new Error('Selected word handles were not rendered.');
+        await expect(page.getByTestId('touch-selection-menu')).toBeVisible({ timeout: 1000 });
+
+        await dispatchLongPress(page, point);
+        await expect(page.getByTestId('touch-selection-menu')).toHaveCount(0);
+        await expect(page.getByTestId('touch-selection-menu')).toBeVisible({ timeout: 1500 });
+        const retainedStart = await page.getByTestId('touch-selection-handle-start').boundingBox();
+        const retainedEnd = await page.getByTestId('touch-selection-handle-end').boundingBox();
+        if (!retainedStart || !retainedEnd) throw new Error('Existing selection handles disappeared.');
+        expect(Math.abs(retainedStart.x - initialStart.x)).toBeLessThan(3);
+        expect(Math.abs(retainedEnd.x - initialEnd.x)).toBeLessThan(3);
     });
 });
 
