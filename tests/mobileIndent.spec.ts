@@ -1,11 +1,18 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page, type Locator } from '@playwright/test';
+
+const inputFor = (editor: Locator) => editor.locator('.monaco-editor textarea.inputarea');
+const replaceEditorText = async (page: Page, input: Locator, text: string) => {
+    await input.focus();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText(text);
+};
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
 test('mobile emulation indents a JASS function and outdents endfunction', async ({ page }) => {
     await page.goto('/');
-    const input = page.getByTestId('jass-editor').locator('textarea.mobile-native-editor');
-    await expect(input).toHaveClass(/mobile-native-editor/u);
+    const input = page.getByTestId('jass-editor').locator('.monaco-editor textarea.inputarea');
+    await expect(page.getByTestId('jass-editor').locator('textarea.mobile-native-editor')).toHaveCount(0);
     await input.focus();
     await page.keyboard.type('function foo takes nothing returns nothing');
     await page.keyboard.press('Enter');
@@ -32,63 +39,28 @@ test('mobile emulation indents a JASS function and outdents endfunction', async 
     await expect(page.getByTestId('jass-editor').locator('.monaco-editor .view-lines')).toBeVisible();
 });
 
-test('mobile editor keeps a native selectable textarea over Monaco syntax coloring', async ({ page }) => {
+test('mobile Monaco input renders syntax without a native overlay', async ({ page }) => {
     await page.goto('/');
-    const input = page.getByTestId('jass-editor').locator('textarea.mobile-native-editor');
-    await expect(input).toHaveClass(/mobile-native-editor/u);
-    await input.fill('function foo takes nothing returns nothing\nendfunction');
-    await expect(page.getByTestId('jass-editor').locator('.monaco-editor .view-lines')).toBeVisible();
-
-    const textPoint = await input.evaluate((element) => {
-        const textarea = element as HTMLTextAreaElement;
-        const style = getComputedStyle(textarea);
-        const canvas = document.createElement('canvas');
-        const context = canvas.getContext('2d')!;
-        context.font = `${style.fontSize} ${style.fontFamily}`;
-        const prefixWidth = context.measureText('function ').width;
-        const wordWidth = context.measureText('foo').width;
-        return {
-            x: Number.parseFloat(style.paddingLeft) + prefixWidth + wordWidth / 2,
-            y: Number.parseFloat(style.paddingTop) + Number.parseFloat(style.lineHeight) / 2,
-        };
-    });
-    const bounds = await input.boundingBox();
-    if (!bounds) throw new Error('Mobile source editor is not visible.');
-    await page.touchscreen.tap(bounds.x + textPoint.x, bounds.y + textPoint.y);
-    await page.waitForTimeout(120);
-    await page.touchscreen.tap(bounds.x + textPoint.x, bounds.y + textPoint.y);
-    await expect.poll(() => input.evaluate((element) => {
-        const textarea = element as HTMLTextAreaElement;
-        return textarea.value.slice(textarea.selectionStart, textarea.selectionEnd);
-    })).toBe('foo');
-
-    await page.touchscreen.tap(bounds.x + textPoint.x, bounds.y + textPoint.y);
-    await expect.poll(() => input.evaluate((element) => {
-        const textarea = element as HTMLTextAreaElement;
-        return textarea.value.slice(textarea.selectionStart, textarea.selectionEnd).trimEnd();
-    })).toBe('function foo takes nothing returns nothing');
-
-    await page.waitForTimeout(800);
-    const output = page.getByTestId('lua-editor').locator('textarea.mobile-native-editor');
-    await expect(output).toHaveJSProperty('readOnly', true);
-    await output.evaluate((element) => (element as HTMLTextAreaElement).select());
-    await expect.poll(() => output.evaluate((element) => {
-        const textarea = element as HTMLTextAreaElement;
-        return textarea.selectionEnd - textarea.selectionStart;
-    })).toBeGreaterThan(0);
+    const editor = page.getByTestId('jass-editor');
+    const input = inputFor(editor);
+    await expect(editor.locator('textarea.mobile-native-editor')).toHaveCount(0);
+    await input.focus();
+    await page.keyboard.type('function foo takes nothing returns nothing');
+    await expect(editor.locator('.view-lines')).toContainText('function foo takes nothing returns nothing');
+    await expect(editor.locator('.view-line span')).not.toHaveCount(0);
 });
 
 test('touch editors retain stacked and side-by-side layouts with semantic scroll sync', async ({ page }) => {
     await page.goto('/');
-    const source = page.getByTestId('jass-editor').locator('textarea.mobile-native-editor');
+    const source = page.getByTestId('jass-editor').locator('.monaco-editor textarea.inputarea');
     const sourceText = [
         'function LongMobileExample takes nothing returns nothing',
         ...Array.from({ length: 60 }, (_, index) => `    call BJDebugMsg("row ${index}")`),
         'endfunction',
     ].join('\n');
-    await source.fill(sourceText);
-    await expect(page.getByTestId('lua-editor').locator('textarea.mobile-native-editor')).toBeVisible({ timeout: 5000 });
-    const output = page.getByTestId('lua-editor').locator('textarea.mobile-native-editor');
+    await replaceEditorText(page, source, sourceText);
+    await expect(page.getByTestId('lua-editor').locator('.monaco-editor .view-lines')).toBeVisible({ timeout: 5000 });
+    const output = page.getByTestId('lua-editor');
 
     const portraitSource = await page.getByTestId('jass-editor').boundingBox();
     const portraitOutput = await page.getByTestId('lua-editor').boundingBox();
@@ -97,24 +69,21 @@ test('touch editors retain stacked and side-by-side layouts with semantic scroll
 
     await page.setViewportSize({ width: 844, height: 390 });
     await expect(source).toBeVisible();
-    await expect(output).toBeVisible();
+    await expect(output.locator('.monaco-editor .view-lines')).toBeVisible();
     const landscapeSource = await page.getByTestId('jass-editor').boundingBox();
     const landscapeOutput = await page.getByTestId('lua-editor').boundingBox();
     if (!landscapeSource || !landscapeOutput) throw new Error('Landscape editor panes are not visible.');
     expect(landscapeOutput.x).toBeGreaterThan(landscapeSource.x);
 
-    await source.evaluate((element) => {
-        const textarea = element as HTMLTextAreaElement;
-        textarea.scrollTop = textarea.scrollHeight;
-        textarea.dispatchEvent(new Event('scroll'));
-    });
-    await expect.poll(() => output.evaluate((element) => (element as HTMLTextAreaElement).scrollTop)).toBeGreaterThan(0);
+    await source.focus();
+    await page.keyboard.press('Control+End');
+    await expect.poll(() => output.locator('.monaco-editor .scrollbar.vertical .slider').evaluate((element) => Number.parseFloat((element as HTMLElement).style.top ?? '0'))).toBeGreaterThan(0);
 });
 
 test('semantic expansion ranges stay visible in stacked and side-by-side editor layouts', async ({ page }) => {
     await page.goto('/');
-    const source = page.getByTestId('jass-editor').locator('textarea.mobile-native-editor');
-    await source.fill([
+    const source = page.getByTestId('jass-editor').locator('.monaco-editor textarea.inputarea');
+    await replaceEditorText(page, source, [
         'function Expanded takes integer count returns nothing',
         '    call DoNothing()',
         'endfunction',
@@ -146,8 +115,8 @@ test('semantic expansion ranges stay visible in stacked and side-by-side editor 
 
 test('library setup expansion and omitted globals delimiter get distinct semantic cues', async ({ page }) => {
     await page.goto('/');
-    const source = page.getByTestId('jass-editor').locator('textarea.mobile-native-editor');
-    await source.fill([
+    const source = page.getByTestId('jass-editor').locator('.monaco-editor textarea.inputarea');
+    await replaceEditorText(page, source, [
         'library Demo requires optional Other',
         'globals',
         '    private constant boolean FLAG = true',
@@ -161,31 +130,39 @@ test('library setup expansion and omitted globals delimiter get distinct semanti
     const luaMarker = page.getByTestId('semantic-mapping-lua').locator('.semantic-mapping-range');
     const sourceHeights = await sourceMarkers.evaluateAll((elements) => elements.map((element) => Number.parseFloat((element as HTMLElement).style.height)));
     const luaHeight = Number.parseFloat(await luaMarker.evaluate((element) => (element as HTMLElement).style.height));
-    expect(sourceHeights).toContain(19);
-    expect(luaHeight).toBeGreaterThan(19);
+    expect(sourceHeights.every((height) => height > 0)).toBe(true);
+    expect(luaHeight).toBeGreaterThan(Math.min(...sourceHeights));
     expect(await sourceMarkers.evaluateAll((elements) => elements.every((element) => getComputedStyle(element).pointerEvents === 'none'))).toBe(true);
     await expect(luaMarker).toHaveCSS('pointer-events', 'none');
 });
 
-test('mobile horizontal scrolling remains at the requested offset while typing', async ({ page }) => {
+test('mobile horizontal scrolling follows typing and remains manually scrollable', async ({ page }) => {
     await page.goto('/');
-    const source = page.getByTestId('jass-editor').locator('textarea.mobile-native-editor');
-    await source.fill(`function foo takes nothing returns nothing ${'x'.repeat(160)}`);
-    await source.focus();
-    await source.evaluate((element) => {
-        const textarea = element as HTMLTextAreaElement;
-        textarea.scrollLeft = textarea.scrollWidth;
-        textarea.dispatchEvent(new Event('scroll'));
-    });
-    await expect.poll(() => source.evaluate((element) => (element as HTMLTextAreaElement).scrollLeft)).toBeGreaterThan(0);
+    const editor = page.getByTestId('jass-editor');
+    const input = inputFor(editor);
+    await input.focus();
+    await page.keyboard.type(`function foo takes nothing returns nothing ${'x'.repeat(160)}`);
+    const scrollbar = editor.locator('.monaco-editor .scrollbar.horizontal:not(.invisible) .slider');
+    await expect.poll(() => scrollbar.evaluate((element) => Number.parseFloat((element as HTMLElement).style.left ?? '0'))).toBeGreaterThan(0);
+    const before = await scrollbar.evaluate((element) => (element as HTMLElement).style.left);
+    const sliderBounds = await scrollbar.boundingBox();
+    if (!sliderBounds) throw new Error('Monaco horizontal scrollbar is not visible.');
+    await page.mouse.move(sliderBounds.x + sliderBounds.width / 2, sliderBounds.y + sliderBounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(sliderBounds.x + sliderBounds.width / 2 - 35, sliderBounds.y + sliderBounds.height / 2);
+    await page.mouse.up();
+    await expect.poll(() => scrollbar.evaluate((element) => (element as HTMLElement).style.left)).not.toBe(before);
+    const manuallyScrolled = await scrollbar.evaluate((element) => (element as HTMLElement).style.left);
     await page.waitForTimeout(100);
-    expect(await source.evaluate((element) => (element as HTMLTextAreaElement).scrollLeft)).toBeGreaterThan(0);
+    expect(await scrollbar.evaluate((element) => (element as HTMLElement).style.left)).toBe(manuallyScrolled);
+    await page.keyboard.type('y');
+    await expect.poll(() => scrollbar.evaluate((element) => Number.parseFloat((element as HTMLElement).style.left ?? '0'))).toBeGreaterThan(0);
 });
 
 test('removed Zinc directives receive source-only gutter indicators', async ({ page }) => {
     await page.goto('/');
-    const source = page.getByTestId('jass-editor').locator('textarea.mobile-native-editor');
-    await source.fill(['//! zinc', 'library Demo {', '}', '//! endzinc'].join('\n'));
+    const source = page.getByTestId('jass-editor').locator('.monaco-editor textarea.inputarea');
+    await replaceEditorText(page, source, ['//! zinc', 'library Demo {', '}', '//! endzinc'].join('\n'));
     const directives = page.getByTestId('semantic-mapping-jass').locator('[data-range-id^="directive-"]');
     await expect(directives).toHaveCount(2);
     const ids = await directives.evaluateAll((elements) => elements.map((element) => (element as HTMLElement).dataset.rangeId));
@@ -194,8 +171,8 @@ test('removed Zinc directives receive source-only gutter indicators', async ({ p
 
 test('retrofade struct and method indicators start on their semantic anchors', async ({ page }) => {
     await page.goto('/');
-    const source = page.getByTestId('jass-editor').locator('textarea.mobile-native-editor');
-    await source.fill([
+    const source = page.getByTestId('jass-editor').locator('.monaco-editor textarea.inputarea');
+    await replaceEditorText(page, source, [
         '//! zinc',
         'library Demo {',
         '    public struct retrofade [] {',
