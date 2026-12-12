@@ -10,13 +10,69 @@ describe('source and output line alignment', () => {
             '---@param count integer\n---@return nothing\nfunction Expanded(count)\n    Ping()\nend\nfunction Plain()\nend',
         );
         expect(alignment.semanticRanges).toHaveLength(1);
-        expect(alignment.semanticRanges[0]).toMatchObject({ kind: 'function', name: 'expanded', sourceStartLine: 1, sourceEndLine: 3, outputStartLine: 1, outputEndLine: 5 });
+        expect(alignment.semanticRanges[0]).toMatchObject({
+            kind: 'function', name: 'expanded', sourceStartLine: 1, sourceEndLine: 3,
+            outputStartLine: 1, outputEndLine: 5,
+            sourceMarkerStartLine: 1, sourceMarkerEndLine: 1,
+            outputMarkerStartLine: 1, outputMarkerEndLine: 3,
+        });
+        expect(alignment.semanticAnchors).toContainEqual({ id: 'function-expanded-1', kind: 'function', sourceLine: 1, outputLine: 3 });
+        expect(alignment.semanticAnchors).toContainEqual({ id: 'function-plain-4', kind: 'function', sourceLine: 4, outputLine: 6 });
+    });
+
+    it('anchors a Zinc module implementation to its Lua call and methods to their function headers', () => {
+        const source = [
+            'struct retrofade {',
+            '    module RetroTimerModule;',
+            '    static method CamCheck(real x) -> boolean {',
+            '        return true;',
+            '    }',
+            '}',
+        ].join('\n');
+        const output = [
+            'retrofade = Struct()',
+            "vJass.implement('RetroTimerModule', '', retrofade)",
+            '---@return boolean',
+            'function retrofade.CamCheck(x)',
+            '    return true',
+            'end',
+        ].join('\n');
+        const alignment = alignSourceLines(source, output);
+        const moduleRange = alignment.semanticRanges.find((range) => range.kind === 'module');
+        const methodRange = alignment.semanticRanges.find((range) => range.kind === 'method' && range.name === 'camcheck');
+
+        expect(moduleRange).toMatchObject({ sourceStartLine: 2, outputStartLine: 2, sourceAnchorLine: 2, outputAnchorLine: 2 });
+        expect(alignment.sourceToOutput[1]).toBe(2);
+        expect(methodRange).toMatchObject({
+            sourceStartLine: 3, outputStartLine: 3, outputAnchorLine: 4, outputEndLine: 6,
+            sourceMarkerStartLine: 3, sourceMarkerEndLine: 3,
+            outputMarkerStartLine: 3, outputMarkerEndLine: 4,
+        });
+        expect(alignment.semanticAnchors).toContainEqual({ id: 'method-camcheck-3', kind: 'method', sourceLine: 3, outputLine: 4 });
+    });
+
+    it('keeps long function body scroll mappings progressing through emitted lines', () => {
+        const source = [
+            'function LongExample takes nothing returns nothing',
+            ...Array.from({ length: 60 }, (_, index) => `    call BJDebugMsg("row ${index}")`),
+            'endfunction',
+        ].join('\n');
+        const output = [
+            'function LongExample()',
+            ...Array.from({ length: 60 }, (_, index) => `    BJDebugMsg("row ${index}")`),
+            'end',
+        ].join('\n');
+        const alignment = alignSourceLines(source, output);
+
+        expect(alignment.sourceToOutput[59]).toBe(60);
+        expect(alignment.sourceToOutput[61]).toBe(62);
     });
 
     it('maps generated library setup and marks the omitted globals delimiter on the source side', () => {
+        const output = "OnInit('Demo', function()\n    Require.optional 'Other'\n    local SCOPE_PREFIX = 'Demo__'\n    local FLAG = true\nend)";
         const alignment = alignSourceLines(
             'library Demo requires optional Other\nglobals\n    private constant boolean FLAG = true\nendglobals\nendlibrary',
-            "OnInit('Demo', function()\n    Require.optional 'Other'\n    local SCOPE_PREFIX = 'Demo__'\n    local FLAG = true\nend)",
+            output,
         );
         expect(alignment.semanticRanges).toContainEqual(expect.objectContaining({
             kind: 'library', sourceStartLine: 1, sourceEndLine: 1, outputStartLine: 1, outputEndLine: 3,
@@ -24,6 +80,8 @@ describe('source and output line alignment', () => {
         expect(alignment.semanticRanges).toContainEqual(expect.objectContaining({
             kind: 'globals', sourceStartLine: 2, sourceEndLine: 2, sourceMarker: true, outputMarker: false,
         }));
+        const libraryAnchor = alignment.semanticAnchors.find((anchor) => anchor.kind === 'library');
+        expect(output.split('\n')[libraryAnchor!.outputLine - 1]).toContain("OnInit('Demo'");
     });
 
     it('marks removed Zinc boundary directives as source-only anchors', () => {

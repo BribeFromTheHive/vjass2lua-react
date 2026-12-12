@@ -95,8 +95,10 @@ test('semantic expansion ranges stay visible in stacked and side-by-side editor 
     const sourceMarker = page.getByTestId('semantic-mapping-jass').locator('.semantic-mapping-range');
     const luaMarker = page.getByTestId('semantic-mapping-lua').locator('.semantic-mapping-range');
     await expect(sourceMarker).toHaveCSS('pointer-events', 'none');
-    await expect(sourceMarker).toHaveCSS('left', '2px');
+    await expect(sourceMarker).toHaveCSS('right', '2px');
+    await expect(sourceMarker).toHaveCSS('background-color', 'rgb(85, 201, 139)');
     await expect(luaMarker).toHaveCSS('pointer-events', 'none');
+    await expect(luaMarker).toHaveCSS('left', '2px');
 
     const portraitOutput = await page.getByTestId('lua-editor').boundingBox();
     const portraitSource = await page.getByTestId('jass-editor').boundingBox();
@@ -198,16 +200,21 @@ test('retrofade struct and method indicators start on their semantic anchors', a
     const sourceStructLine = page.getByTestId('jass-editor').locator('.view-line').filter({ hasText: 'public struct retrofade' }).first();
     const luaStructLine = page.getByTestId('lua-editor').locator('.view-line').filter({ hasText: 'retrofade = Struct()' }).first();
     const sourceMethodLine = page.getByTestId('jass-editor').locator('.view-line').filter({ hasText: 'private static method handler' }).first();
-    const luaMethodLine = page.getByTestId('lua-editor').locator('.view-line').filter({ hasText: '---@return boolean' }).first();
-    const [sourceStructBox, sourceStructMark, luaStructBox, luaStructMark, sourceMethodBox, sourceMethodMark, luaMethodBox, luaMethodMark] = await Promise.all([
+    const luaMethodAnnotationLine = page.getByTestId('lua-editor').locator('.view-line').filter({ hasText: '---@return boolean' }).first();
+    const luaMethodLine = page.getByTestId('lua-editor').locator('.view-line').filter({ hasText: 'function retrofade.handler' }).first();
+    const [sourceStructBox, sourceStructMark, luaStructBox, luaStructMark, sourceMethodBox, sourceMethodMark, luaMethodAnnotationBox, luaMethodBox, luaMethodMark] = await Promise.all([
         sourceStructLine.boundingBox(), sourceStructMarker.boundingBox(), luaStructLine.boundingBox(), luaStructMarker.boundingBox(),
-        sourceMethodLine.boundingBox(), sourceMethodMarker.boundingBox(), luaMethodLine.boundingBox(), luaMethodMarker.boundingBox(),
+        sourceMethodLine.boundingBox(), sourceMethodMarker.boundingBox(), luaMethodAnnotationLine.boundingBox(), luaMethodLine.boundingBox(), luaMethodMarker.boundingBox(),
     ]);
-    if (![sourceStructBox, sourceStructMark, luaStructBox, luaStructMark, sourceMethodBox, sourceMethodMark, luaMethodBox, luaMethodMark].every(Boolean)) {
+    if (![sourceStructBox, sourceStructMark, luaStructBox, luaStructMark, sourceMethodBox, sourceMethodMark, luaMethodAnnotationBox, luaMethodBox, luaMethodMark].every(Boolean)) {
         throw new Error('Retrofade semantic anchors are not visible.');
     }
     expect(Math.abs(sourceStructMark!.y - sourceStructBox!.y)).toBeLessThan(3);
     expect(Math.abs(luaStructMark!.y - luaStructBox!.y)).toBeLessThan(3);
     expect(Math.abs(sourceMethodMark!.y - sourceMethodBox!.y)).toBeLessThan(3);
-    expect(Math.abs(luaMethodMark!.y - luaMethodBox!.y)).toBeLessThan(3);
+    expect(Math.abs(luaMethodMark!.y - luaMethodAnnotationBox!.y)).toBeLessThan(3);
+    expect(Math.abs(luaMethodMark!.y + luaMethodMark!.height - (luaMethodBox!.y + luaMethodBox!.height))).toBeLessThan(3);
+    expect(luaMethodMark!.height).toBeGreaterThan(luaMethodBox!.height);
+    await expect(sourceMethodMarker).toHaveCSS('background-color', 'rgb(85, 201, 139)');
+    await expect(luaMethodMarker).toHaveCSS('left', '2px');
 });

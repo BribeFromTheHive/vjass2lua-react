@@ -5,12 +5,21 @@ export interface SourceAlignment {
     sourceToOutput: number[];
     /** Zero-based output line indexes mapped to one-based source line numbers. */
     outputToSource: number[];
+    /** Compiler-known source/output header pairs used for scroll linking. */
+    semanticAnchors: SemanticScrollAnchor[];
     semanticRanges: SemanticSourceRange[];
+}
+
+export interface SemanticScrollAnchor {
+    id: string;
+    kind: 'function' | 'method' | 'library' | 'struct' | 'module';
+    sourceLine: number;
+    outputLine: number;
 }
 
 export interface SemanticSourceRange {
     id: string;
-    kind: 'function' | 'method' | 'library' | 'globals' | 'struct' | 'directive';
+    kind: 'function' | 'method' | 'library' | 'globals' | 'struct' | 'module' | 'directive';
     name: string;
     sourceStartLine: number;
     sourceEndLine: number;
@@ -18,6 +27,12 @@ export interface SemanticSourceRange {
     outputEndLine: number;
     sourceMarker?: boolean;
     outputMarker?: boolean;
+    sourceAnchorLine?: number;
+    outputAnchorLine?: number;
+    sourceMarkerStartLine?: number;
+    sourceMarkerEndLine?: number;
+    outputMarkerStartLine?: number;
+    outputMarkerEndLine?: number;
 }
 
 const normalizedLine = (line: string, owner?: string) => {
@@ -45,8 +60,14 @@ const normalizedLine = (line: string, owner?: string) => {
     }
     const sourceClass = value.match(/^(?:public\s+|private\s+)?(struct|module)\s+(\w+)/iu);
     const generatedClass = value.match(/^(?:local\s+)?(\w+)\s*=\s*Struct\(/u);
-    if (sourceClass) return `${sourceClass[1].toLowerCase()} ${sourceClass[2].toLowerCase()}`;
+    if (sourceClass) return sourceClass[1].toLowerCase() === 'module'
+        ? `module-implementation ${sourceClass[2].toLowerCase()}`
+        : `${sourceClass[1].toLowerCase()} ${sourceClass[2].toLowerCase()}`;
     if (generatedClass) return `struct ${generatedClass[1].toLowerCase()}`;
+    const sourceModuleImplementation = value.match(/^(?:implement|module)\s+(\w+)/iu);
+    const generatedModuleImplementation = value.match(/^vJass\.implement\(\s*['"](\w+)['"]/iu);
+    if (sourceModuleImplementation) return `module-implementation ${sourceModuleImplementation[1].toLowerCase()}`;
+    if (generatedModuleImplementation) return `module-implementation ${generatedModuleImplementation[1].toLowerCase()}`;
     const sourceInterface = value.match(/^interface\s+([\w]+)/iu);
     const generatedInterface = value.match(/^(?:local\s+)?([\w]+)\s*=\s*vJass\.interface\(/u);
     if (sourceInterface) return `interface ${sourceInterface[1].toLowerCase()}`;
@@ -363,6 +384,7 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
     const mappedSource = sourceToOutput.slice(0, sourceLines.length).map((line) => line + 1);
     const mappedOutput = outputToSource.slice(0, outputLines.length).map((line) => line + 1);
     const semanticRanges: SemanticSourceRange[] = [];
+    const semanticAnchors: SemanticScrollAnchor[] = [];
     for (let sourceIndex = 0; sourceIndex < sourceLines.length; sourceIndex += 1) {
         const zincDirective = sourceLines[sourceIndex].trim().match(/^\/\/!\s*(zinc|endzinc)\b/iu);
         if (zincDirective) {
@@ -377,6 +399,7 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
             const name = library[1];
             const start = outputLines.findIndex((line) => new RegExp(`^OnInit\\('${name}',\\s*function\\(\\)`, 'iu').test(line.trim()));
             if (start >= 0) {
+                semanticAnchors.push({ id: `library-${name}-${sourceIndex + 1}`, kind: 'library', sourceLine: sourceIndex + 1, outputLine: start + 1 });
                 let end = start;
                 while (end + 1 < outputLines.length && /^(?:Require(?:\.optional)?\s+|LIBRARY_[\w]+\s*=|local\s+SCOPE_(?:PREFIX|PRIVATE)\b)/iu.test(outputLines[end + 1].trim())) end += 1;
                 if (end > start) semanticRanges.push({ id: `library-${name}-${sourceIndex + 1}`, kind: 'library', name: name.toLowerCase(),
@@ -389,11 +412,24 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
                 sourceStartLine: sourceIndex + 1, sourceEndLine: sourceIndex + 1,
                 outputStartLine: 1, outputEndLine: 1, sourceMarker: true, outputMarker: false });
         }
+        const module = sourceLines[sourceIndex].trim().match(/^(?:module|implement)\s+(\w+)/iu);
+        if (module) {
+            const name = module[1];
+            const outputAnchor = outputLines.findIndex((line) => new RegExp(`^vJass\\.implement\\(\\s*['"]${name}['"]`, 'iu').test(line.trim()));
+            if (outputAnchor >= 0) {
+                semanticAnchors.push({ id: `module-${name}-${sourceIndex + 1}`, kind: 'module', sourceLine: sourceIndex + 1, outputLine: outputAnchor + 1 });
+                semanticRanges.push({ id: `module-${name}-${sourceIndex + 1}`, kind: 'module', name: name.toLowerCase(),
+                    sourceStartLine: sourceIndex + 1, sourceEndLine: sourceIndex + 1,
+                    outputStartLine: outputAnchor + 1, outputEndLine: outputAnchor + 1,
+                    sourceAnchorLine: sourceIndex + 1, outputAnchorLine: outputAnchor + 1, sourceMarker: true, outputMarker: true });
+            }
+        }
         const struct = sourceLines[sourceIndex].trim().match(/^(?:(?:private|public)\s+)?struct\s+(\w+)\b/iu);
         if (struct) {
             const name = struct[1];
             const outputStart = outputLines.findIndex((line) => new RegExp(`^(?:local\\s+)?${name}\\s*=\\s*Struct\\(`, 'iu').test(line.trim()));
             if (outputStart >= 0) {
+                semanticAnchors.push({ id: `struct-${name}-${sourceIndex + 1}`, kind: 'struct', sourceLine: sourceIndex + 1, outputLine: outputStart + 1 });
                 let outputEnd = outputStart;
                 const publicExport = new RegExp(`^_G\\[SCOPE_PREFIX\\s*\\.\\.\\s*'${name}'\\]\\s*=\\s*${name}\\s*$`, 'iu');
                 if (outputLines[outputStart + 1] && publicExport.test(outputLines[outputStart + 1].trim())) outputEnd += 1;
@@ -462,6 +498,8 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
             ?? matchingHeaders[0]?.index;
         if (nearbyHeader === undefined) continue;
         outputHeaderIndex = nearbyHeader;
+        const outputFunctionHeaderIndex = outputHeaderIndex;
+        semanticAnchors.push({ id: `${kind}-${name}-${sourceIndex + 1}`, kind, sourceLine: sourceIndex + 1, outputLine: outputFunctionHeaderIndex + 1 });
         let outputEndIndex = outputHeaderIndex;
         let blockDepth = 1;
         for (let line = outputHeaderIndex + 1; line < outputLines.length; line += 1) {
@@ -479,13 +517,22 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
             if (blockDepth <= 0) break;
         }
         while (outputHeaderIndex > 0 && /^---@(?:param|return|type|generic|field|overload|class|alias|diagnostic)\b/iu.test(outputLines[outputHeaderIndex - 1].trim())) outputHeaderIndex -= 1;
-        const sourceCount = sourceEndIndex - sourceIndex + 1;
-        const outputCount = outputEndIndex - outputHeaderIndex + 1;
-        if (sourceCount === outputCount) continue;
+        // The gutter describes how the declaration/header maps, not how long
+        // the function body is. Emmy annotations emitted above the Lua
+        // function are part of that header expansion; ordinary body length
+        // differences must not turn the entire function into a diff marker.
+        if (outputHeaderIndex === outputFunctionHeaderIndex) {
+            sourceIndex = sourceEndIndex;
+            continue;
+        }
         semanticRanges.push({ id: `${kind}-${name}-${sourceIndex + 1}`, kind, name,
             sourceStartLine: sourceIndex + 1, sourceEndLine: sourceEndIndex + 1,
-            outputStartLine: outputHeaderIndex + 1, outputEndLine: outputEndIndex + 1, sourceMarker: true, outputMarker: true });
+            outputStartLine: outputHeaderIndex + 1, outputEndLine: outputEndIndex + 1,
+            sourceAnchorLine: sourceIndex + 1, outputAnchorLine: outputFunctionHeaderIndex + 1,
+            sourceMarkerStartLine: sourceIndex + 1, sourceMarkerEndLine: sourceIndex + 1,
+            outputMarkerStartLine: outputHeaderIndex + 1, outputMarkerEndLine: outputFunctionHeaderIndex + 1,
+            sourceMarker: true, outputMarker: true });
         sourceIndex = sourceEndIndex;
     }
-    return { sourceToOutput: mappedSource, outputToSource: mappedOutput, semanticRanges };
+    return { sourceToOutput: mappedSource, outputToSource: mappedOutput, semanticAnchors, semanticRanges };
 };

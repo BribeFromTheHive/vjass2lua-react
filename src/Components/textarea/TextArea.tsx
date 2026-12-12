@@ -17,6 +17,8 @@ type ScrollLink = {
     lua?: import('monaco-editor').editor.IStandaloneCodeEditor;
     syncing: boolean;
     alignment?: SourceAlignment;
+    expectedVertical?: { editor: import('monaco-editor').editor.IStandaloneCodeEditor; top: number };
+    ignoreVerticalFor?: import('monaco-editor').editor.IStandaloneCodeEditor;
 };
 
 const options = { selectOnLineNumbers: true, roundedSelection: false, readOnly: false,
@@ -27,7 +29,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
     const context = useContext(ConfigContext);
     const currentContext = useRef(context);
     currentContext.current = context;
-    const [semanticMarkers, setSemanticMarkers] = useState<Array<{ id: string; top: number; height: number; name: string }>>([]);
+    const [semanticMarkers, setSemanticMarkers] = useState<Array<{ id: string; kind: string; top: number; height: number; name: string }>>([]);
     const alignmentRef = useRef(alignment);
     alignmentRef.current = alignment;
     const editorRef = useRef<import('monaco-editor').editor.IStandaloneCodeEditor | null>(null);
@@ -42,18 +44,23 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         );
         const viewportHeight = editor.getLayoutInfo().height;
         const visibleMarkers = ranges.map((range) => {
-            const startLine = language === 'lua' ? range.outputStartLine : range.sourceStartLine;
-            const endLine = language === 'lua' ? range.outputEndLine : range.sourceEndLine;
-            const lastLine = Math.min(endLine + 1, editor.getModel()?.getLineCount() ?? endLine + 1);
+            const anchorLine = language === 'lua' ? range.outputAnchorLine : range.sourceAnchorLine;
+            const startLine = language === 'lua'
+                ? range.outputMarkerStartLine ?? anchorLine ?? range.outputStartLine
+                : range.sourceMarkerStartLine ?? anchorLine ?? range.sourceStartLine;
+            const endLine = language === 'lua'
+                ? range.outputMarkerEndLine ?? anchorLine ?? range.outputEndLine
+                : range.sourceMarkerEndLine ?? anchorLine ?? range.sourceEndLine;
+            const lineElement = editor.getDomNode()?.querySelector<HTMLElement>('.view-line');
+            const lineHeight = Number.parseFloat(lineElement ? window.getComputedStyle(lineElement).lineHeight : '') || 19;
             const top = editor.getTopForLineNumber(startLine) - editor.getScrollTop();
-            const bottom = editor.getTopForLineNumber(lastLine) - editor.getScrollTop();
-            const lineHeight = editor.getTopForLineNumber(2) - editor.getTopForLineNumber(1) || 19;
-            return { id: range.id, top, height: Math.max(lineHeight, bottom - top), name: range.name };
+            const height = lineHeight * Math.max(1, endLine - startLine + 1);
+            return { id: range.id, kind: range.kind, top, height, name: range.name };
         }).filter((marker) => marker.top + marker.height >= -viewportHeight && marker.top <= viewportHeight * 2);
         setSemanticMarkers((previous) => {
             if (previous.length === visibleMarkers.length && previous.every((marker, index) => {
                 const next = visibleMarkers[index];
-                return marker.id === next.id && Math.abs(marker.top - next.top) < 1 && Math.abs(marker.height - next.height) < 1;
+                return marker.id === next.id && marker.kind === next.kind && Math.abs(marker.top - next.top) < 1 && Math.abs(marker.height - next.height) < 1;
             })) return previous;
             return visibleMarkers;
         });
@@ -129,27 +136,92 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                         updateApiHighlights();
                         if (language === 'jass') scrollLink.current.jass = editor;
                         else scrollLink.current.lua = editor;
+                        const syncVerticalFrom = (
+                            sourceEditor: import('monaco-editor').editor.IStandaloneCodeEditor,
+                            targetEditor: import('monaco-editor').editor.IStandaloneCodeEditor,
+                            sourceLanguage: 'jass' | 'lua',
+                            sourceScrollTop: number,
+                        ) => {
+                            const link = scrollLink.current;
+                            const visibleRange = sourceEditor.getVisibleRanges()[0];
+                            if (!visibleRange || !link.alignment) return;
+                            const viewportCenterLine = Math.round((visibleRange.startLineNumber + visibleRange.endLineNumber) / 2);
+                            const semanticAnchor = link.alignment.semanticAnchors
+                                .filter((anchor) => {
+                                    const line = sourceLanguage === 'jass' ? anchor.sourceLine : anchor.outputLine;
+                                    return line >= visibleRange.startLineNumber && line <= visibleRange.endLineNumber;
+                                })
+                                .sort((left, right) => Math.abs((sourceLanguage === 'jass' ? left.sourceLine : left.outputLine) - viewportCenterLine) -
+                                    Math.abs((sourceLanguage === 'jass' ? right.sourceLine : right.outputLine) - viewportCenterLine))[0];
+                            const nearbyAnchor = semanticAnchor && Math.abs(
+                                (sourceLanguage === 'jass' ? semanticAnchor.sourceLine : semanticAnchor.outputLine) - viewportCenterLine,
+                            ) <= 3 ? semanticAnchor : undefined;
+                            const sourceLine = nearbyAnchor
+                                ? sourceLanguage === 'jass' ? nearbyAnchor.sourceLine : nearbyAnchor.outputLine
+                                : viewportCenterLine;
+                            const mapping = sourceLanguage === 'jass' ? link.alignment.sourceToOutput : link.alignment.outputToSource;
+                            const targetLine = nearbyAnchor
+                                ? sourceLanguage === 'jass' ? nearbyAnchor.outputLine : nearbyAnchor.sourceLine
+                                : mapping[sourceLine - 1] ?? sourceLine;
+                            if (targetLine > (targetEditor.getModel()?.getLineCount() ?? 0)) return;
+                            const lineOffset = sourceScrollTop - sourceEditor.getTopForLineNumber(sourceLine);
+                            const maxVertical = Math.max(0, targetEditor.getScrollHeight() - targetEditor.getLayoutInfo().height);
+                            const targetScrollTop = Math.min(maxVertical, Math.max(0, targetEditor.getTopForLineNumber(targetLine) + lineOffset));
+                            if (Math.abs(targetEditor.getScrollTop() - targetScrollTop) > 1) {
+                                link.expectedVertical = { editor: targetEditor, top: targetScrollTop };
+                                targetEditor.setScrollTop(targetScrollTop);
+                            }
+                        };
+                        const syncHorizontalFrom = (
+                            sourceEditor: import('monaco-editor').editor.IStandaloneCodeEditor,
+                            targetEditor: import('monaco-editor').editor.IStandaloneCodeEditor,
+                        ) => {
+                            const link = scrollLink.current;
+                            const sourceMax = Math.max(0, sourceEditor.getScrollWidth() - sourceEditor.getLayoutInfo().width);
+                            if (sourceMax <= 0) return;
+                            targetEditor.layout();
+                            const targetMax = Math.max(0, targetEditor.getScrollWidth() - targetEditor.getLayoutInfo().width);
+                            const targetLeft = Math.min(sourceEditor.getScrollLeft(), targetMax);
+                            if (Math.abs(targetEditor.getScrollLeft() - targetLeft) > 1) {
+                                link.syncing = true;
+                                try {
+                                    targetEditor.setScrollLeft(targetLeft);
+                                } finally {
+                                    link.syncing = false;
+                                }
+                            }
+                        };
+                        if (language === 'lua') editor.onDidChangeModel(() => {
+                            const link = scrollLink.current;
+                            link.ignoreVerticalFor = editor;
+                            window.setTimeout(() => {
+                                if (link.ignoreVerticalFor === editor) link.ignoreVerticalFor = undefined;
+                            }, 1000);
+                            window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+                                const currentLink = scrollLink.current;
+                                if (currentLink.jass && currentLink.lua) {
+                                    syncVerticalFrom(currentLink.jass, currentLink.lua, 'jass', currentLink.jass.getScrollTop());
+                                    syncHorizontalFrom(currentLink.jass, currentLink.lua);
+                                }
+                            }));
+                        });
                         editor.onDidScrollChange((event) => {
                             const link = scrollLink.current;
+                            if (link.ignoreVerticalFor === editor) {
+                                if (event.scrollTop === 0 && event.scrollLeft === 0) return;
+                                link.ignoreVerticalFor = undefined;
+                            }
+                            if (link.expectedVertical?.editor === editor) {
+                                const expected = link.expectedVertical;
+                                link.expectedVertical = undefined;
+                                if (Math.abs(event.scrollTop - expected.top) <= 1) return;
+                            }
                             if (link.syncing) return;
                             const peer = language === 'jass' ? link.lua : link.jass;
                             if (!peer) return;
                             link.syncing = true;
                             try {
-                                const visibleRange = editor.getVisibleRanges()[0];
-                                const line = visibleRange
-                                    ? Math.round((visibleRange.startLineNumber + visibleRange.endLineNumber) / 2)
-                                    : 1;
-                                const mapping = language === 'jass' ? link.alignment?.sourceToOutput : link.alignment?.outputToSource;
-                                const mappedLine = mapping?.[line - 1] ?? line;
-                                // Align the viewport center. Matching only the first
-                                // visible line drifts whenever conversion adds or removes
-                                // rows farther down the visible region (for example Emmy
-                                // annotations before a DamageEngine method).
-                                const lineOffset = event.scrollTop - editor.getTopForLineNumber(line);
-                                const maxVertical = Math.max(0, peer.getScrollHeight() - peer.getLayoutInfo().height);
-                                const mappedScrollTop = Math.min(maxVertical, Math.max(0, peer.getTopForLineNumber(mappedLine) + lineOffset));
-                                if (Math.abs(peer.getScrollTop() - mappedScrollTop) > 1) peer.setScrollTop(mappedScrollTop);
+                                syncVerticalFrom(editor, peer, language, event.scrollTop);
 
                                 const currentMaxHorizontal = Math.max(0, editor.getScrollWidth() - editor.getLayoutInfo().width);
                                 const peerMaxHorizontal = Math.max(0, peer.getScrollWidth() - peer.getLayoutInfo().width);
@@ -188,6 +260,20 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                         updateDiagnostics(editor.getValue());
                         editor.onDidChangeModelContent((change) => {
                             updateApiHighlights();
+                            if (language === 'lua') {
+                                const link = scrollLink.current;
+                                link.ignoreVerticalFor = editor;
+                                window.setTimeout(() => {
+                                    if (link.ignoreVerticalFor === editor) link.ignoreVerticalFor = undefined;
+                                }, 1000);
+                                window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+                                    const currentLink = scrollLink.current;
+                                    if (currentLink.jass && currentLink.lua) {
+                                        syncVerticalFrom(currentLink.jass, currentLink.lua, 'jass', currentLink.jass.getScrollTop());
+                                        syncHorizontalFrom(currentLink.jass, currentLink.lua);
+                                    }
+                                }));
+                            }
                             if (change.isFlush) return;
                             if (language === 'jass' && change.changes.some(({ text }) => /[ndteyspf]$/iu.test(text))) {
                                 window.requestAnimationFrame(() => {
@@ -231,7 +317,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                         });
                     }} />
                 <div className={'semantic-mapping-gutter semantic-mapping-' + language} aria-hidden="true" data-testid={`semantic-mapping-${language}`}>
-                    {semanticMarkers.map((marker) => <span key={marker.id} data-range-id={marker.id} className="semantic-mapping-range" title={`${marker.name} semantic mapping`} style={{ top: marker.top, height: marker.height }} />)}
+                    {semanticMarkers.map((marker) => <span key={marker.id} data-range-id={marker.id} data-range-kind={marker.kind} className="semantic-mapping-range" title={`${marker.name} semantic mapping`} style={{ top: marker.top, height: marker.height }} />)}
                 </div>
             </div>
         </div>
@@ -269,12 +355,14 @@ function SemanticMappingConnectors({ alignment }: { alignment?: SourceAlignment 
                     if (!sourceMarker || !outputMarker) return [];
                     const source = sourceMarker.getBoundingClientRect();
                     const output = outputMarker.getBoundingClientRect();
+                    if (source.bottom <= sourceBounds.top || source.top >= sourceBounds.bottom ||
+                        output.bottom <= outputBounds.top || output.top >= outputBounds.bottom) return [];
                     const x1 = sourceBounds.right - bounds.left;
                     const x2 = outputBounds.left - bounds.left;
-                    const sourceTop = source.top - bounds.top;
-                    const sourceBottom = source.bottom - bounds.top;
-                    const outputTop = output.top - bounds.top;
-                    const outputBottom = output.bottom - bounds.top;
+                    const sourceTop = Math.max(sourceBounds.top, Math.min(sourceBounds.bottom, source.top)) - bounds.top;
+                    const sourceBottom = Math.max(sourceBounds.top, Math.min(sourceBounds.bottom, source.bottom)) - bounds.top;
+                    const outputTop = Math.max(outputBounds.top, Math.min(outputBounds.bottom, output.top)) - bounds.top;
+                    const outputBottom = Math.max(outputBounds.top, Math.min(outputBounds.bottom, output.bottom)) - bounds.top;
                     return [{ id: range.id, d: `M ${x1} ${sourceTop} L ${x2} ${outputTop} L ${x2} ${outputBottom} L ${x1} ${sourceBottom} Z` }];
                 });
                 setGeometry((current) => {
@@ -297,7 +385,7 @@ function SemanticMappingConnectors({ alignment }: { alignment?: SourceAlignment 
     if (!geometry.paths.length) return null;
     return <svg className="semantic-mapping-connectors" aria-hidden="true" viewBox={`0 0 ${geometry.width} ${geometry.height}`} preserveAspectRatio="none">
         <defs><linearGradient id="semantic-mapping-gradient" x1="0" x2="1" y1="0" y2="0">
-            <stop offset="0%" stopColor="#e35b62" /><stop offset="100%" stopColor="#55c98b" />
+            <stop offset="0%" stopColor="#55c98b" /><stop offset="100%" stopColor="#55c98b" />
         </linearGradient></defs>
         {geometry.paths.map((path) => <path key={path.id} d={path.d} className="semantic-mapping-connector" />)}
     </svg>;
@@ -313,7 +401,7 @@ export default function TextAreaComponent() {
     const outputText = luaTab?.source;
     const alignment = useMemo(() => sourceText !== undefined && outputText !== undefined
         ? alignSourceLines(sourceText, outputText) : undefined, [sourceText, outputText]);
-    useEffect(() => { scrollLink.current.alignment = alignment; }, [alignment]);
+    scrollLink.current.alignment = alignment;
     useEffect(() => {
         if (luaTab && luaTab.id !== context.activeLuaTabId) context.activateLuaTab(luaTab.id);
     }, [luaTab, context]);

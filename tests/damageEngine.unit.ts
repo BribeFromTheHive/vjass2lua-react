@@ -85,6 +85,9 @@ describe('DamageEngine benchmark', () => {
         const sourceToggle = sourceLines.findIndex((line) => line.includes('private method toggleAllFilters takes'));
         const outputToggle = outputLines.findIndex((line) => line.includes('function DamageTrigger:toggleAllFilters('));
         expect(alignment.sourceToOutput[sourceToggle]).toBe(outputToggle + 1);
+        const sourceConfigure = alignment.semanticAnchors.find((anchor) => anchor.kind === 'method' && anchor.id.includes('-configure-'))!.sourceLine - 1;
+        const outputConfigure = outputLines.findIndex((line) => /function DamageTrigger:configure\(/u.test(line));
+        expect(alignment.sourceToOutput[sourceConfigure]).toBe(outputConfigure + 1);
         const sourceOperator = sourceLines.findIndex((line, index) => index > sourceToggle && line.includes('method operator filter= takes'));
         const outputOperator = outputLines.findIndex((line) => line.includes("DamageTrigger:_operatorset('filter'"));
         expect(alignment.sourceToOutput[sourceOperator]).toBe(outputOperator + 1);

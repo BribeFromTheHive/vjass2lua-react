@@ -50,6 +50,7 @@ describe('Zinc example benchmark', () => {
         expect(handlerRange).toMatchObject({ sourceStartLine: handlerLine + 1 });
         expect(outputLines[handlerRange!.outputStartLine - 1]).toContain('---@return boolean');
         expect(outputLines[handlerRange!.outputStartLine]).toContain('function retrofade.handler()');
+        expect(handlerRange!.outputAnchorLine).toBe(handlerRange!.outputStartLine + 1);
         expect(outputLines[structRange!.outputEndLine]).toBe('');
         expect(outputLines[structRange!.outputEndLine + 1]).toContain('---@return boolean');
         expect(result.code).toContain('if retrofade.CamCheck(x, y) then');
