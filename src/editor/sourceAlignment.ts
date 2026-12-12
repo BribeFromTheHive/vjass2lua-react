@@ -140,7 +140,10 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
     const sourceLines = source.split(/\r?\n/u);
     const outputLines = output.split(/\r?\n/u);
     const sourceLineOffsets = new Array<number>(sourceLines.length).fill(0);
-    for (let line = 1; line < sourceLines.length; line += 1) sourceLineOffsets[line] = sourceLineOffsets[line - 1] + sourceLines[line - 1].length + 1;
+    for (let line = 1; line < sourceLines.length; line += 1) {
+        const newline = source.indexOf('\n', sourceLineOffsets[line - 1]);
+        sourceLineOffsets[line] = newline < 0 ? source.length : newline + 1;
+    }
     const sourceBlockLines = blockCommentLines(source, 'jass');
     const outputBlockLines = blockCommentLines(output, 'lua');
     const sourceCommentLines = new Set<number>();
@@ -564,10 +567,9 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
             if (blockDepth <= 0) break;
         }
         while (outputHeaderIndex > 0 && /^---@(?:param|return|type|generic|field|overload|class|alias|diagnostic)\b/iu.test(outputLines[outputHeaderIndex - 1].trim())) outputHeaderIndex -= 1;
-        // The gutter describes how the declaration/header maps, not how long
-        // the function body is. Emmy annotations emitted above the Lua
-        // function are part of that header expansion; ordinary body length
-        // differences must not turn the entire function into a diff marker.
+        // Only Emmy-expanded callables need a ribbon. Its source side covers
+        // the whole callable; its Lua side starts at the annotations and ends
+        // at the matching function close so the two semantic regions connect.
         if (outputHeaderIndex === outputFunctionHeaderIndex) {
             sourceIndex = sourceEndIndex;
             continue;

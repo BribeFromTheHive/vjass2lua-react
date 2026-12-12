@@ -190,3 +190,46 @@ test('public hook functions connect their multiline declaration to the local Lua
     }).toBeLessThan(6);
     await page.screenshot({ path: 'test-results/semantic-mapping-register-from-hook.png' });
 });
+
+test('RetroFade method ribbons reach the handler and CamCheck closing lines', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('tab', { name: 'Examples' }).click();
+    await page.getByRole('button', { name: 'Open RetroFade example', exact: true }).click();
+    const sourceEditor = page.getByTestId('jass-editor').locator('.monaco-editor');
+    const luaEditor = page.getByTestId('lua-editor').locator('.monaco-editor');
+    const sourceInput = sourceEditor.locator('textarea.inputarea');
+
+    for (const method of [
+        { name: 'handler', source: 'private static method handler', output: 'function retrofade.handler', lines: 31 },
+        { name: 'camcheck', source: 'static method CamCheck', output: 'function retrofade.CamCheck', lines: 5 },
+    ]) {
+        const sourceHeader = sourceEditor.locator('.view-line').filter({ hasText: method.source }).first();
+        const luaHeader = luaEditor.locator('.view-line').filter({ hasText: method.output }).first();
+        await sourceInput.focus();
+        await page.keyboard.press('Control+f');
+        await page.keyboard.insertText(method.source);
+        await page.keyboard.press('Escape');
+        await expect(sourceHeader).toBeVisible();
+        await expect(luaHeader).toBeVisible();
+
+        const sourceRange = page.getByTestId('semantic-mapping-jass').locator(`[title="${method.name} semantic mapping"]`);
+        const luaRange = page.getByTestId('semantic-mapping-lua').locator(`[title="${method.name} semantic mapping"]`);
+        await expect(sourceRange).toHaveCount(1);
+        await expect(luaRange).toHaveCount(1);
+        const rangeId = await sourceRange.getAttribute('data-range-id');
+        if (!rangeId) throw new Error(`Missing ${method.name} mapping id.`);
+        const connector = page.locator(`.semantic-mapping-connector[data-range-id="${rangeId}"]`);
+        await expect(connector).toHaveCount(1);
+
+        const [sourceRangeBox, sourceHeaderBox] = await Promise.all([sourceRange.boundingBox(), sourceHeader.boundingBox()]);
+        if (!sourceRangeBox || !sourceHeaderBox) throw new Error(`Missing ${method.name} range geometry.`);
+        const lineHeight = Number.parseFloat(await sourceHeader.evaluate((element) => getComputedStyle(element).lineHeight));
+        expect(Math.abs(sourceRangeBox.height - lineHeight * method.lines)).toBeLessThan(2);
+        expect(Math.abs(sourceRangeBox.y - sourceHeaderBox.y)).toBeLessThan(3);
+
+        const [sourceHeaderBoxAfter, luaHeaderBoxAfter] = await Promise.all([sourceHeader.boundingBox(), luaHeader.boundingBox()]);
+        if (!sourceHeaderBoxAfter || !luaHeaderBoxAfter) throw new Error(`${method.name} headers are not rendered.`);
+        expect(Math.abs(sourceHeaderBoxAfter.y - luaHeaderBoxAfter.y)).toBeLessThan(6);
+        await page.screenshot({ path: `test-results/semantic-mapping-retrofade-${method.name}.png` });
+    }
+});

@@ -45,6 +45,8 @@ describe('Zinc example benchmark', () => {
         const alignment = alignSourceLines(source, result.code);
         const structRange = alignment.semanticRanges.find((range) => range.kind === 'struct' && range.name === 'retrofade');
         const handlerRange = alignment.semanticRanges.find((range) => range.kind === 'method' && range.name === 'handler');
+        const camCheckLine = sourceLines.findIndex((line) => line.includes('static method CamCheck'));
+        const camCheckRange = alignment.semanticRanges.find((range) => range.kind === 'method' && range.name === 'camcheck');
         expect(structRange).toMatchObject({ sourceStartLine: structLine + 1, outputEndLine: expect.any(Number) });
         expect(structRange!.outputEndLine - structRange!.outputStartLine).toBe(1);
         expect(sourceLines[structLine - 1].trim()).toBe('');
@@ -54,6 +56,25 @@ describe('Zinc example benchmark', () => {
         expect(outputLines[handlerRange!.outputStartLine - 1]).toContain('---@return boolean');
         expect(outputLines[handlerRange!.outputStartLine]).toContain('function retrofade.handler()');
         expect(handlerRange!.outputAnchorLine).toBe(handlerRange!.outputStartLine + 1);
+        const moduleDeclaration = sourceLines.findIndex((line, index) => index > handlerLine && line.includes('module RetroTimerModule'));
+        let handlerSourceEndIndex = moduleDeclaration - 1;
+        while (handlerSourceEndIndex > handlerLine && !sourceLines[handlerSourceEndIndex].trim()) handlerSourceEndIndex -= 1;
+        const handlerSourceEndLine = handlerSourceEndIndex + 1;
+        const handlerLuaEndLine = outputLines.findIndex((line, index) => index > handlerRange!.outputAnchorLine! - 1 && line.includes("vJass.implement('RetroTimerModule'")) - 1;
+        const handlerLuaLastEnd = outputLines.slice(handlerRange!.outputAnchorLine, handlerLuaEndLine + 1)
+            .findLastIndex((line) => /^\s*end\s*$/u.test(line));
+        const handlerLuaEnd = handlerRange!.outputAnchorLine + handlerLuaLastEnd + 1;
+        expect(handlerRange).toMatchObject({
+            sourceMarkerStartLine: handlerLine + 1,
+            sourceMarkerEndLine: handlerSourceEndLine,
+            outputMarkerEndLine: handlerLuaEnd,
+        });
+        expect(camCheckRange).toBeDefined();
+        expect(camCheckRange!.sourceMarkerStartLine).toBe(camCheckLine + 1);
+        expect(camCheckRange!.sourceMarkerEndLine).toBe(camCheckLine + 5);
+        expect(outputLines[camCheckRange!.outputAnchorLine! - 1]).toContain('function retrofade.CamCheck');
+        expect(outputLines[camCheckRange!.outputMarkerEndLine! - 1].trim()).toBe('end');
+        expect(camCheckRange!.outputMarkerStartLine).toBeLessThan(camCheckRange!.outputAnchorLine!);
         expect(outputLines[structRange!.outputEndLine]).toBe('');
         expect(outputLines[structRange!.outputEndLine + 1]).toContain('---@return boolean');
         const implementLine = outputLines.findIndex((line) => line.includes("vJass.implement('RetroTimerModule'"));
