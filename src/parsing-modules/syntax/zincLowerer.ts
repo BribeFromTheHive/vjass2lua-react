@@ -359,7 +359,10 @@ export const lowerZincBlocks = (source: string): ZincLoweringResult => {
             output.push(raw);
             continue;
         }
-        if (!trimmed) continue;
+        if (!trimmed) {
+            output.push('');
+            continue;
+        }
         if (/^(?:(?:private|public)\s+)?constant\s+[\w$]+$/u.test(trimmed)) {
             pendingDeclarationType = trimmed;
             continue;

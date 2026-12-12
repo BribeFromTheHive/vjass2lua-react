@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type MutableRefObject, type TouchEvent } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type MutableRefObject, type TouchEvent } from 'react';
 import EditorTabs from './EditorTabs.tsx';
 import EditorFooter from './EditorFooter.tsx';
 import { ConfigContext, type EditorTab } from '../../ConfigContext.ts';
@@ -65,9 +65,11 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
     const currentContext = useRef(context);
     currentContext.current = context;
     const [nativeTouchEditor, setNativeTouchEditor] = useState(false);
-    const [nativeValue, setNativeValue] = useState('');
     const [nativeTextMetrics, setNativeTextMetrics] = useState({ left: 64, top: 0, fontSize: 14, lineHeight: 19, fontFamily: 'monospace' });
     const [semanticMarkers, setSemanticMarkers] = useState<Array<{ id: string; top: number; height: number; name: string }>>([]);
+    const nativeScrollPosition = useRef({ left: 0, top: 0 });
+    const nativeTouchRef = useRef(nativeTouchEditor);
+    nativeTouchRef.current = nativeTouchEditor;
     const alignmentRef = useRef(alignment);
     alignmentRef.current = alignment;
     const editorRef = useRef<import('monaco-editor').editor.IStandaloneCodeEditor | null>(null);
@@ -78,8 +80,20 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
     const editorLanguage = language === 'lua' ? 'lua' : 'jass';
     const content = language === 'lua' ? tab?.source ?? '' : context.codeInput;
     useEffect(() => {
-        if (document.activeElement !== nativeTextareaRef.current) setNativeValue(content);
-    }, [content]);
+        const textarea = nativeTextareaRef.current;
+        if (!textarea || language === 'jass' && document.activeElement === textarea) return;
+        if (textarea.value !== content) textarea.value = content;
+    }, [content, language, nativeTouchEditor]);
+    useLayoutEffect(() => {
+        const textarea = nativeTextareaRef.current;
+        if (!textarea || document.activeElement !== textarea) return;
+        if (Math.abs(textarea.scrollLeft - nativeScrollPosition.current.left) > 1) textarea.scrollLeft = nativeScrollPosition.current.left;
+        if (Math.abs(textarea.scrollTop - nativeScrollPosition.current.top) > 1) textarea.scrollTop = nativeScrollPosition.current.top;
+    }, [content, semanticMarkers]);
+    const updateNativeSource = (source: string) => {
+        if (language === 'jass' && editorRef.current && editorRef.current.getValue() !== source) editorRef.current.setValue(source);
+        updateSource(source);
+    };
     const updateSemanticMarkers = useCallback(() => {
         const editor = editorRef.current;
         if (!editor) return;
@@ -177,8 +191,11 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                 }
             }
         }
-        setNativeValue(nextSource);
-        updateSource(nextSource);
+        if (textarea.value !== nextSource) {
+            textarea.value = nextSource;
+            window.requestAnimationFrame(() => textarea.setSelectionRange(nextSelectionStart, nextSelectionEnd));
+        }
+        updateNativeSource(nextSource);
     };
     const handleNativeKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
         if (language !== 'jass' || event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -198,8 +215,8 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         const insertion = `\n${nextIndent}`;
         const nextSource = textarea.value.slice(0, start) + insertion + textarea.value.slice(end);
         const nextCaret = start + insertion.length;
-        setNativeValue(nextSource);
-        updateSource(nextSource);
+        textarea.value = nextSource;
+        updateNativeSource(nextSource);
         window.requestAnimationFrame(() => textarea.setSelectionRange(nextCaret, nextCaret));
     };
     const handleNativePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -262,6 +279,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         nativeTapRef.current = { x: point.clientX, y: point.clientY, at: now, count };
     };
     const syncNativeScroll = (textarea: HTMLTextAreaElement) => {
+        nativeScrollPosition.current = { left: textarea.scrollLeft, top: textarea.scrollTop };
         const link = scrollLink.current;
         if (link.syncing) return;
         const peerLanguage = language === 'jass' ? 'lua' : 'jass';
@@ -351,6 +369,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                         if (language === 'jass') scrollLink.current.jass = editor;
                         else scrollLink.current.lua = editor;
                         editor.onDidScrollChange((event) => {
+                            if (nativeTouchRef.current) return;
                             const link = scrollLink.current;
                             if (link.syncing) return;
                             const peer = language === 'jass' ? link.lua : link.jass;
@@ -475,9 +494,14 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                     className="mobile-native-editor"
                     aria-label={language === 'lua' ? 'Lua source editor' : 'vJASS source editor'}
                     spellCheck={false} autoCorrect="off" autoCapitalize="off" autoComplete="off" wrap="off"
-                    value={nativeValue} readOnly={language === 'lua'}
+                    defaultValue={content} readOnly={language === 'lua'}
                     onChange={handleNativeChange} onKeyDown={handleNativeKeyDown} onPaste={handleNativePaste}
                     onDoubleClick={handleNativeDoubleClick} onTouchStart={handleNativeTouchStart} onTouchEnd={handleNativeTouchEnd}
+                    onBlur={(event) => {
+                        if (language === 'jass' && event.currentTarget.value !== currentContext.current.codeInput) {
+                            event.currentTarget.value = currentContext.current.codeInput;
+                        }
+                    }}
                     onScroll={(event) => syncNativeScroll(event.currentTarget)}
                     style={{ paddingLeft: nativeTextMetrics.left, paddingTop: nativeTextMetrics.top,
                         fontFamily: nativeTextMetrics.fontFamily, fontSize: nativeTextMetrics.fontSize,

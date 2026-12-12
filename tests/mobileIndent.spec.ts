@@ -164,3 +164,18 @@ test('library setup expansion and omitted globals delimiter get distinct semanti
     expect(await sourceMarkers.evaluateAll((elements) => elements.every((element) => getComputedStyle(element).pointerEvents === 'none'))).toBe(true);
     await expect(luaMarker).toHaveCSS('pointer-events', 'none');
 });
+
+test('mobile horizontal scrolling remains at the requested offset while typing', async ({ page }) => {
+    await page.goto('/');
+    const source = page.getByTestId('jass-editor').locator('textarea.mobile-native-editor');
+    await source.fill(`function foo takes nothing returns nothing ${'x'.repeat(160)}`);
+    await source.focus();
+    await source.evaluate((element) => {
+        const textarea = element as HTMLTextAreaElement;
+        textarea.scrollLeft = textarea.scrollWidth;
+        textarea.dispatchEvent(new Event('scroll'));
+    });
+    await expect.poll(() => source.evaluate((element) => (element as HTMLTextAreaElement).scrollLeft)).toBeGreaterThan(0);
+    await page.waitForTimeout(100);
+    expect(await source.evaluate((element) => (element as HTMLTextAreaElement).scrollLeft)).toBeGreaterThan(0);
+});

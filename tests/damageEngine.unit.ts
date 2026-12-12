@@ -54,6 +54,7 @@ describe('DamageEngine benchmark', () => {
         expect(outputLines[outputGuiIndex].match(/^\s*/u)?.[0].length)
             .toBe(sourceLines[sourceGuiIndex].match(/^\s*/u)?.[0].length);
         const alignment = alignSourceLines(source, output);
+        expect(alignment.semanticRanges.some((range) => range.kind === 'method' && range.sourceStartLine < 166 && range.sourceEndLine >= 166)).toBe(false);
         expect(alignment.semanticRanges).toContainEqual(expect.objectContaining({
             kind: 'library', sourceStartLine: damageLibraryIndex + 1,
             outputStartLine: outputInitIndex + 1, outputEndLine: outputScopePrefixIndex + 1,

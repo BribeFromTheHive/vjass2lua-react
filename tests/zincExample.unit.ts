@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import luaparse from 'luaparse';
 import { compileSource } from '../src/parsing-modules/compiler.ts';
 import { transcompile } from '../src/parsing-modules/transcompile.ts';
+import { alignSourceLines } from '../src/editor/sourceAlignment.ts';
 
 const sourcePath = fileURLToPath(new URL('../benchmarks/Zinc/retrofade-full.txt', import.meta.url));
 const source = readFileSync(sourcePath, 'utf8');
@@ -37,6 +38,20 @@ describe('Zinc example benchmark', () => {
         expect(result.code).toContain('local units = __jarray(0)');
         expect(result.code.indexOf('local fog = __jarray(0)')).toBeLessThan(result.code.indexOf('local function onInit()'));
         expect(result.code).toContain('function retrofade.handler()');
+        const sourceLines = source.split(/\r?\n/u);
+        const outputLines = result.code.split(/\r?\n/u);
+        const structLine = sourceLines.findIndex((line) => line.includes('public struct retrofade'));
+        const handlerLine = sourceLines.findIndex((line) => line.includes('private static method handler'));
+        const alignment = alignSourceLines(source, result.code);
+        const structRange = alignment.semanticRanges.find((range) => range.kind === 'struct' && range.name === 'retrofade');
+        const handlerRange = alignment.semanticRanges.find((range) => range.kind === 'method' && range.name === 'handler');
+        expect(structRange).toMatchObject({ sourceStartLine: structLine + 1, outputEndLine: expect.any(Number) });
+        expect(structRange!.outputEndLine - structRange!.outputStartLine).toBe(1);
+        expect(handlerRange).toMatchObject({ sourceStartLine: handlerLine + 1 });
+        expect(outputLines[handlerRange!.outputStartLine - 1]).toContain('---@return boolean');
+        expect(outputLines[handlerRange!.outputStartLine]).toContain('function retrofade.handler()');
+        expect(outputLines[structRange!.outputEndLine]).toBe('');
+        expect(outputLines[structRange!.outputEndLine + 1]).toContain('---@return boolean');
         expect(result.code).toContain('if retrofade.CamCheck(x, y) then');
         expect(result.code).toContain("vJass.implement('RetroTimerModule', 'RetroFade_', retrofade)");
         expect(result.code).toContain("Require('Init vJass Libraries'); onInit()");

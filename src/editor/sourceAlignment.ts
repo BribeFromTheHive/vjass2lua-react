@@ -10,7 +10,7 @@ export interface SourceAlignment {
 
 export interface SemanticSourceRange {
     id: string;
-    kind: 'function' | 'method' | 'library' | 'globals';
+    kind: 'function' | 'method' | 'library' | 'globals' | 'struct';
     name: string;
     sourceStartLine: number;
     sourceEndLine: number;
@@ -118,8 +118,24 @@ const blockCommentLines = (source: string, language: 'jass' | 'lua') => {
 export const alignSourceLines = (source: string, output: string): SourceAlignment => {
     const sourceLines = source.split(/\r?\n/u);
     const outputLines = output.split(/\r?\n/u);
+    const sourceLineOffsets = new Array<number>(sourceLines.length).fill(0);
+    for (let line = 1; line < sourceLines.length; line += 1) sourceLineOffsets[line] = sourceLineOffsets[line - 1] + sourceLines[line - 1].length + 1;
     const sourceBlockLines = blockCommentLines(source, 'jass');
     const outputBlockLines = blockCommentLines(output, 'lua');
+    const sourceCommentLines = new Set<number>();
+    for (const token of scanSource(source, 'jass')) {
+        if (token.kind !== 'comment') continue;
+        const first = source.slice(0, token.start).split(/\r?\n/u).length - 1;
+        const last = source.slice(0, token.end).split(/\r?\n/u).length - 1;
+        for (let line = first; line <= last; line += 1) {
+            const start = sourceLineOffsets[line];
+            const lineEnd = source.indexOf('\n', start);
+            const textEnd = lineEnd < 0 ? source.length : lineEnd;
+            if (line === first && source.slice(start, token.start).trim()) continue;
+            if (line === last && source.slice(token.end, textEnd).trim()) continue;
+            sourceCommentLines.add(line);
+        }
+    }
     const keysWithOwners = (lines: string[], isOutput: boolean) => {
         let owner: string | undefined;
         let callable: string | undefined;
@@ -348,6 +364,7 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
     const mappedOutput = outputToSource.slice(0, outputLines.length).map((line) => line + 1);
     const semanticRanges: SemanticSourceRange[] = [];
     for (let sourceIndex = 0; sourceIndex < sourceLines.length; sourceIndex += 1) {
+        if (sourceCommentLines.has(sourceIndex)) continue;
         const library = sourceLines[sourceIndex].trim().match(/^(?:(?:private|public)\s+)?library\s+(\w+)/iu);
         if (library) {
             const name = library[1];
@@ -365,27 +382,95 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
                 sourceStartLine: sourceIndex + 1, sourceEndLine: sourceIndex + 1,
                 outputStartLine: 1, outputEndLine: 1, sourceMarker: true, outputMarker: false });
         }
+        const struct = sourceLines[sourceIndex].trim().match(/^(?:(?:private|public)\s+)?struct\s+(\w+)\b/iu);
+        if (struct) {
+            const name = struct[1];
+            const outputStart = outputLines.findIndex((line) => new RegExp(`^(?:local\\s+)?${name}\\s*=\\s*Struct\\(`, 'iu').test(line.trim()));
+            if (outputStart >= 0) {
+                let outputEnd = outputStart;
+                const publicExport = new RegExp(`^_G\\[SCOPE_PREFIX\\s*\\.\\.\\s*'${name}'\\]\\s*=\\s*${name}\\s*$`, 'iu');
+                if (outputLines[outputStart + 1] && publicExport.test(outputLines[outputStart + 1].trim())) outputEnd += 1;
+                if (outputEnd > outputStart) semanticRanges.push({ id: `struct-${name}-${sourceIndex + 1}`, kind: 'struct', name: name.toLowerCase(),
+                    sourceStartLine: sourceIndex + 1, sourceEndLine: sourceIndex + 1,
+                    outputStartLine: outputStart + 1, outputEndLine: outputEnd + 1, sourceMarker: true, outputMarker: true });
+            }
+        }
     }
     const callableStart = /^(?:(?:private|public|static)\s+)*(function|method)\s+(?:operator\s+\S+|([\w]+))\s+takes\b/iu;
+    const zincMethodStart = /^(?:(?:private|public|static)\s+)*method\s+([\w]+)\s*\(/iu;
+    const sourceOwners: Array<string | undefined> = [];
+    let activeOwner: string | undefined;
+    let braceDepth = 0;
+    sourceLines.forEach((line, index) => {
+        if (sourceCommentLines.has(index)) { sourceOwners[index] = activeOwner; return; }
+        const header = line.trim();
+        const struct = header.match(/^(?:(?:private|public)\s+)?struct\s+(\w+)\b/iu);
+        if (struct) activeOwner = struct[1];
+        sourceOwners[index] = activeOwner;
+        if (/^endstruct\b/iu.test(header)) activeOwner = undefined;
+        for (const token of scanSource(line)) {
+            if (token.kind !== 'other') continue;
+            if (token.text === '{') braceDepth += 1;
+            if (token.text === '}') {
+                braceDepth -= 1;
+                if (braceDepth <= 0) { braceDepth = 0; activeOwner = undefined; }
+            }
+        }
+    });
     for (let sourceIndex = 0; sourceIndex < sourceLines.length; sourceIndex += 1) {
-        const match = sourceLines[sourceIndex].trim().match(callableStart);
+        if (sourceCommentLines.has(sourceIndex)) continue;
+        const sourceHeader = sourceLines[sourceIndex].trim();
+        const jassMatch = sourceHeader.match(callableStart);
+        const zincMatch = sourceHeader.match(zincMethodStart);
+        const match = jassMatch ?? zincMatch;
         if (!match) continue;
-        const kind = match[1].toLowerCase() as SemanticSourceRange['kind'];
-        const name = (match[2] ?? sourceLines[sourceIndex].trim().match(/operator\s+(\S+)/iu)?.[1] ?? '').toLowerCase();
-        const endPattern = kind === 'method' ? /^endmethod\b/iu : /^endfunction\b/iu;
+        const kind = zincMatch ? 'method' : match[1].toLowerCase() as 'function' | 'method';
+        const name = (zincMatch ? zincMatch[1] : match[2] ?? sourceHeader.match(/operator\s+(\S+)/iu)?.[1] ?? '').toLowerCase();
         let sourceEndIndex = sourceIndex + 1;
-        while (sourceEndIndex < sourceLines.length && !endPattern.test(sourceLines[sourceEndIndex].trim())) sourceEndIndex += 1;
+        if (zincMatch) {
+            let depth = 0;
+            let foundEnd = false;
+            for (const token of scanSource(source.slice(sourceLineOffsets[sourceIndex]))) {
+                if (token.kind !== 'other') continue;
+                if (token.text === '{') depth += 1;
+                if (token.text === '}' && --depth === 0) {
+                    sourceEndIndex = source.slice(0, sourceLineOffsets[sourceIndex] + token.end).split(/\r?\n/u).length - 1;
+                    foundEnd = true;
+                    break;
+                }
+            }
+            if (!foundEnd) continue;
+        } else {
+            const endPattern = kind === 'method' ? /^endmethod\b/iu : /^endfunction\b/iu;
+            while (sourceEndIndex < sourceLines.length && !endPattern.test(sourceLines[sourceEndIndex].trim())) sourceEndIndex += 1;
+        }
         if (sourceEndIndex >= sourceLines.length) continue;
         const mappedHeader = mappedSource[sourceIndex];
         let outputHeaderIndex = Math.max(0, mappedHeader - 1);
-        const nearbyHeader = outputLines.findIndex((line, index) => {
-            if (Math.abs(index - outputHeaderIndex) > 5 || !/^function\s+/iu.test(line.trim())) return false;
-            const header = line.trim().toLowerCase();
-            return kind === 'method' ? header.includes(`:${name}(`) || header.includes(`.${name}(`) : header.startsWith(`function ${name}(`);
-        });
-        if (nearbyHeader >= 0) outputHeaderIndex = nearbyHeader;
-        let outputEndIndex = Math.max(outputHeaderIndex, mappedSource[sourceEndIndex] - 1);
-        while (outputEndIndex < outputLines.length - 1 && !/^end\s*\)?\s*(?:--.*)?$/iu.test(outputLines[outputEndIndex].trim())) outputEndIndex += 1;
+        const owner = sourceOwners[sourceIndex]?.toLowerCase();
+        const outputFunctionNames = owner ? [`function ${owner}.`, `function ${owner}:`] : [`function ${name}`];
+        const matchingHeaders = outputLines.map((line, index) => ({ line: line.trim().toLowerCase(), index }))
+            .filter(({ line }) => outputFunctionNames.some((prefix) => line.startsWith(prefix)) && line.includes(`${name}(`));
+        const nearbyHeader = matchingHeaders.find(({ index }) => Math.abs(index - outputHeaderIndex) <= 5)?.index
+            ?? matchingHeaders[0]?.index;
+        if (nearbyHeader === undefined) continue;
+        outputHeaderIndex = nearbyHeader;
+        let outputEndIndex = outputHeaderIndex;
+        let blockDepth = 1;
+        for (let line = outputHeaderIndex + 1; line < outputLines.length; line += 1) {
+            const tokens = scanSource(outputLines[line]).filter((token) => token.kind === 'word').map((token) => token.text.toLowerCase());
+            for (let tokenIndex = 0; tokenIndex < tokens.length; tokenIndex += 1) {
+                const token = tokens[tokenIndex];
+                if (token === 'function') blockDepth += 1;
+                else if (token === 'if' && tokens.includes('then')) blockDepth += 1;
+                else if ((token === 'for' || token === 'while') && tokens.includes('do')) blockDepth += 1;
+                else if (token === 'do' && !tokens.includes('for') && !tokens.includes('while')) blockDepth += 1;
+                else if (token === 'repeat') blockDepth += 1;
+                else if (token === 'end' || token === 'until') blockDepth -= 1;
+            }
+            outputEndIndex = line;
+            if (blockDepth <= 0) break;
+        }
         while (outputHeaderIndex > 0 && /^---@(?:param|return|type|generic|field|overload|class|alias|diagnostic)\b/iu.test(outputLines[outputHeaderIndex - 1].trim())) outputHeaderIndex -= 1;
         const sourceCount = sourceEndIndex - sourceIndex + 1;
         const outputCount = outputEndIndex - outputHeaderIndex + 1;

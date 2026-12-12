@@ -315,13 +315,14 @@ const renderClass = (
     for (const child of node.children) {
         const before = program.source.slice(cursor, child.location.start);
         if (before.trim()) bodyParts.push(renderClassRaw(before, bodyContext, options));
+        else if ((before.match(/\r?\n/gu)?.length ?? 0) > (cursor === node.bodyLocation.start ? 0 : 1)) bodyParts.push('');
         const rendered = renderNode(program, child, bodyContext, options);
         if (rendered) bodyParts.push(rendered);
         cursor = child.location.end;
     }
     const after = program.source.slice(cursor, node.bodyLocation.end);
     if (after.trim()) bodyParts.push(renderClassRaw(after, bodyContext, options));
-    const body = bodyParts.filter(Boolean).join('\n');
+    const body = bodyParts.join('\n');
     if (classKind === 'module') {
         const scopeName = context.moduleScope ?? '';
         return indentCode([
