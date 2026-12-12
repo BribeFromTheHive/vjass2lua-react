@@ -270,3 +270,13 @@ test.describe('desktop selection stays native to Monaco', () => {
         await expect(page.getByTestId('touch-selection-handle-start')).toHaveCount(0);
     });
 });
+
+test('shows the latest build time in the browser local time zone', async ({ page }) => {
+    await page.goto('/');
+    const time = page.locator('.build-timestamp time');
+    await expect(time).toBeVisible();
+    const timestamp = await time.getAttribute('datetime');
+    expect(timestamp).not.toBeNull();
+    expect(new Date(timestamp as string).toISOString()).toBe(timestamp);
+    await expect(time).toContainText(/\d{1,2}:\d{2}/u);
+});

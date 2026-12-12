@@ -18,6 +18,15 @@ const FooterComponent = () => {
     type TabId = keyof typeof tabs;
 
     const [selectedTab, setSelectedTab] = useState<TabId>('how');
+    const builtAt = new Date(__BUILD_TIMESTAMP__);
+    const localBuiltAt = new Intl.DateTimeFormat(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+    }).format(builtAt);
 
     return (
         <div className={'footer'}>
@@ -38,6 +47,9 @@ const FooterComponent = () => {
             </div>
             <div id={`tab-panel-${selectedTab}`} role="tabpanel" className="tab-panel">
                 {React.createElement(tabs[selectedTab].component)}
+            </div>
+            <div className="build-timestamp">
+                Built <time dateTime={builtAt.toISOString()}>{localBuiltAt}</time>
             </div>
         </div>
     );
