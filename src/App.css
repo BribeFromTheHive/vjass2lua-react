@@ -50,7 +50,7 @@
     min-height: 400px;
 }
 
-.editor-workspace { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .75rem; min-height: 480px; }
+.editor-workspace { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; min-height: 480px; }
 .source-pane-column { display: contents; }
 .editor-pane { display: flex; flex-direction: column; min-width: 0; min-height: 480px; overflow: hidden; border: 1px solid #343943; border-radius: 7px; background: #1e1e1e; }
 .editor-pane-heading { display: flex; flex: 0 0 auto; align-items: center; min-height: 38px; padding: 0 .75rem; background: #202a3a; border-bottom: 1px solid #39465b; }
@@ -74,13 +74,11 @@
 
 .editor-mount { position: absolute; inset: 0; }
 .semantic-mapping-gutter { position: absolute; z-index: 4; inset: 0; pointer-events: none; overflow: hidden; }
-.semantic-mapping-range { position: absolute; width: 4px; min-height: 18px; border-radius: 2px; opacity: .9; pointer-events: none; }
-.semantic-mapping-jass .semantic-mapping-range { right: 2px; background: #55c98b; box-shadow: 0 0 5px rgb(85 201 139 / 28%); }
-.semantic-mapping-jass .semantic-mapping-range[data-range-kind="directive"],
-.semantic-mapping-jass .semantic-mapping-range[data-range-kind="globals"] { background: #e35b62; box-shadow: 0 0 5px rgb(227 91 98 / 28%); }
-.semantic-mapping-lua .semantic-mapping-range { left: 2px; background: #55c98b; box-shadow: 0 0 5px rgb(85 201 139 / 28%); }
+.semantic-mapping-range { position: absolute; width: 3px; min-height: 18px; border-radius: 0; opacity: .9; pointer-events: none; }
+.semantic-mapping-jass .semantic-mapping-range { right: 0; background: #b66d72; }
+.semantic-mapping-lua .semantic-mapping-range { left: 0; background: #639b79; }
 .semantic-mapping-connectors { position: absolute; z-index: 6; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.semantic-mapping-connector { fill: url(#semantic-mapping-gradient); fill-opacity: .18; stroke: #55c98b; stroke-opacity: .5; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.semantic-mapping-connector { fill: url(#semantic-mapping-gradient); fill-opacity: .14; stroke: none; pointer-events: none; }
 
 .editor-shell .monaco-editor {
     width: 100% !important;
@@ -90,7 +88,7 @@
     #root { padding: 0.5rem; }
     .app-header { gap: .65rem; padding: .7rem .75rem; }
     .app-header p { font-size: .8rem; }
-    .editor-workspace { grid-template-columns: minmax(0, 1fr); }
+    .editor-workspace { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
     .source-pane-column { display: flex; flex-direction: column; min-width: 0; }
     .editor-pane { min-height: 340px; }
     .editor-shell { min-height: 300px; }

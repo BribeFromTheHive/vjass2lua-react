@@ -562,8 +562,8 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
             sourceStartLine: sourceIndex + 1, sourceEndLine: sourceEndIndex + 1,
             outputStartLine: outputHeaderIndex + 1, outputEndLine: outputEndIndex + 1,
             sourceAnchorLine: sourceIndex + 1, outputAnchorLine: outputFunctionHeaderIndex + 1,
-            sourceMarkerStartLine: sourceIndex + 1, sourceMarkerEndLine: sourceIndex + 1,
-            outputMarkerStartLine: outputHeaderIndex + 1, outputMarkerEndLine: outputFunctionHeaderIndex + 1,
+            sourceMarkerStartLine: sourceIndex + 1, sourceMarkerEndLine: sourceEndIndex + 1,
+            outputMarkerStartLine: outputHeaderIndex + 1, outputMarkerEndLine: outputEndIndex + 1,
             sourceMarker: true, outputMarker: true });
         sourceIndex = sourceEndIndex;
     }

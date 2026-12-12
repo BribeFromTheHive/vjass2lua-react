@@ -13,8 +13,8 @@ describe('source and output line alignment', () => {
         expect(alignment.semanticRanges[0]).toMatchObject({
             kind: 'function', name: 'expanded', sourceStartLine: 1, sourceEndLine: 3,
             outputStartLine: 1, outputEndLine: 5,
-            sourceMarkerStartLine: 1, sourceMarkerEndLine: 1,
-            outputMarkerStartLine: 1, outputMarkerEndLine: 3,
+            sourceMarkerStartLine: 1, sourceMarkerEndLine: 3,
+            outputMarkerStartLine: 1, outputMarkerEndLine: 5,
         });
         expect(alignment.semanticAnchors).toContainEqual({ id: 'function-expanded-1', kind: 'function', sourceLine: 1, outputLine: 3 });
         expect(alignment.semanticAnchors).toContainEqual({ id: 'function-plain-4', kind: 'function', sourceLine: 4, outputLine: 6 });
@@ -45,8 +45,8 @@ describe('source and output line alignment', () => {
         expect(alignment.sourceToOutput[1]).toBe(2);
         expect(methodRange).toMatchObject({
             sourceStartLine: 3, outputStartLine: 3, outputAnchorLine: 4, outputEndLine: 6,
-            sourceMarkerStartLine: 3, sourceMarkerEndLine: 3,
-            outputMarkerStartLine: 3, outputMarkerEndLine: 4,
+            sourceMarkerStartLine: 3, sourceMarkerEndLine: 5,
+            outputMarkerStartLine: 3, outputMarkerEndLine: 6,
         });
         expect(alignment.semanticAnchors).toContainEqual({ id: 'method-camcheck-3', kind: 'method', sourceLine: 3, outputLine: 4 });
     });

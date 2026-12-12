@@ -35,7 +35,8 @@ test('public global aliases map one-to-two and preserve struct scroll headroom',
     const [sourceGlobalBox, luaGlobalBox] = await Promise.all([sourceGlobal.boundingBox(), luaGlobal.boundingBox()]);
     if (!sourceGlobalBox || !luaGlobalBox) throw new Error('Public global mapping markers are not visible.');
     expect(luaGlobalBox.height).toBeGreaterThan(sourceGlobalBox.height * 1.7);
-    await expect(sourceGlobal).toHaveCSS('background-color', 'rgb(85, 201, 139)');
+    await expect(sourceGlobal).toHaveCSS('background-color', 'rgb(182, 109, 114)');
+    await page.screenshot({ path: 'test-results/semantic-mapping-1-to-2-top.png' });
 
     const sourceStruct = sourceEditor.locator('.view-line').filter({ hasText: 'public struct retrofade' }).first();
     const luaStruct = page.getByTestId('lua-editor').locator('.view-line').filter({ hasText: 'retrofade = Struct()' }).first();
@@ -47,4 +48,73 @@ test('public global aliases map one-to-two and preserve struct scroll headroom',
         const [sourceBox, luaBox] = await Promise.all([sourceStruct.boundingBox(), luaStruct.boundingBox()]);
         return sourceBox && luaBox ? Math.abs(sourceBox.y - luaBox.y) : Infinity;
     }).toBeLessThan(3);
+    await page.screenshot({ path: 'test-results/semantic-mapping-1-to-2-scrolled.png' });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('.editor-workspace').screenshot({ path: 'test-results/semantic-mapping-stacked.png' });
+});
+
+test('Emmy expansion ribbons cover the whole function through its closing line', async ({ page }) => {
+    await page.goto('/');
+    const sourceEditor = page.getByTestId('jass-editor');
+    const sourceInput = sourceEditor.locator('.monaco-editor textarea.inputarea');
+    await sourceInput.focus();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText([
+        ...Array.from({ length: 10 }, (_, index) => `// context ${index}`),
+        'function Annotated takes integer count returns boolean',
+        '    if count > 0 then',
+        '        return true',
+        '    endif',
+        '    return false',
+        'endfunction',
+        'function Following takes nothing returns nothing',
+        'endfunction',
+    ].join('\n'));
+    const scrollThumb = await sourceEditor.locator('.monaco-editor .scrollbar.vertical .slider').boundingBox();
+    const editorBounds = await sourceEditor.locator('.monaco-editor').boundingBox();
+    if (scrollThumb && editorBounds && scrollThumb.height < editorBounds.height) {
+        const thumbX = scrollThumb.x + scrollThumb.width / 2;
+        await page.mouse.move(thumbX, scrollThumb.y + scrollThumb.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(thumbX, editorBounds.y + scrollThumb.height / 2, { steps: 8 });
+        await page.mouse.up();
+    }
+    const annotatedSource = page.getByTestId('semantic-mapping-jass').locator('[data-range-id="function-annotated-11"]');
+    const annotatedLua = page.getByTestId('semantic-mapping-lua').locator('[data-range-id="function-annotated-11"]');
+    await expect(annotatedSource).toHaveCount(1);
+    await expect(annotatedLua).toHaveCount(1);
+    await expect(sourceEditor.locator('.view-line').filter({ hasText: 'function Annotated' })).toBeVisible();
+    await expect(page.getByTestId('lua-editor').locator('.view-line').filter({ hasText: '---@param count integer' })).toBeVisible();
+    const [annotatedSourceBox, annotatedLuaBox] = await Promise.all([annotatedSource.boundingBox(), annotatedLua.boundingBox()]);
+    if (!annotatedSourceBox || !annotatedLuaBox) throw new Error('Emmy expansion markers are not visible.');
+    expect(annotatedLuaBox.height).toBeGreaterThan(annotatedSourceBox.height);
+    const sourceEndBottoms = await sourceEditor.locator('.view-line').filter({ hasText: 'endfunction' }).evaluateAll((elements) =>
+        elements.map((element) => {
+            const bounds = element.getBoundingClientRect();
+            return bounds.bottom;
+        }),
+    );
+    const luaEndBottoms = await page.getByTestId('lua-editor').locator('.view-line').filter({ hasText: /^end$/ }).evaluateAll((elements) =>
+        elements.map((element) => element.getBoundingClientRect().bottom),
+    );
+    expect(sourceEndBottoms.length).toBeGreaterThan(0);
+    expect(luaEndBottoms.length).toBeGreaterThan(0);
+    expect(Math.min(...sourceEndBottoms.map((bottom) => Math.abs(annotatedSourceBox.y + annotatedSourceBox.height - bottom)))).toBeLessThan(3);
+    expect(Math.min(...luaEndBottoms.map((bottom) => Math.abs(annotatedLuaBox.y + annotatedLuaBox.height - bottom)))).toBeLessThan(3);
+    await page.screenshot({ path: 'test-results/semantic-mapping-emmy-expansion.png' });
+});
+
+test('source-only contraction markers keep muted red styling', async ({ page }) => {
+    await page.goto('/');
+    const sourceInput = page.getByTestId('jass-editor').locator('.monaco-editor textarea.inputarea');
+    await sourceInput.focus();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText(['//! zinc', 'library Demo {', '}', '//! endzinc'].join('\n'));
+    await page.keyboard.press('Control+Home');
+    const sourceDirectives = page.getByTestId('semantic-mapping-jass').locator('[data-range-id^="directive-"]');
+    await expect(sourceDirectives).toHaveCount(2);
+    await expect(page.getByTestId('semantic-mapping-lua').locator('[data-range-id^="directive-"]')).toHaveCount(0);
+    await expect(sourceDirectives.first()).toHaveCSS('background-color', 'rgb(182, 109, 114)');
+    await page.screenshot({ path: 'test-results/semantic-mapping-source-contraction.png' });
 });

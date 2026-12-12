@@ -95,10 +95,15 @@ test('semantic expansion ranges stay visible in stacked and side-by-side editor 
     const sourceMarker = page.getByTestId('semantic-mapping-jass').locator('.semantic-mapping-range');
     const luaMarker = page.getByTestId('semantic-mapping-lua').locator('.semantic-mapping-range');
     await expect(sourceMarker).toHaveCSS('pointer-events', 'none');
-    await expect(sourceMarker).toHaveCSS('right', '2px');
-    await expect(sourceMarker).toHaveCSS('background-color', 'rgb(85, 201, 139)');
+    await expect(sourceMarker).toHaveCSS('right', '0px');
+    await expect(sourceMarker).toHaveCSS('width', '3px');
+    await expect(sourceMarker).toHaveCSS('border-radius', '0px');
+    await expect(sourceMarker).toHaveCSS('background-color', 'rgb(182, 109, 114)');
     await expect(luaMarker).toHaveCSS('pointer-events', 'none');
-    await expect(luaMarker).toHaveCSS('left', '2px');
+    await expect(luaMarker).toHaveCSS('left', '0px');
+    await expect(luaMarker).toHaveCSS('width', '3px');
+    await expect(luaMarker).toHaveCSS('border-radius', '0px');
+    await expect(luaMarker).toHaveCSS('background-color', 'rgb(99, 155, 121)');
 
     const portraitOutput = await page.getByTestId('lua-editor').boundingBox();
     const portraitSource = await page.getByTestId('jass-editor').boundingBox();
@@ -112,7 +117,11 @@ test('semantic expansion ranges stay visible in stacked and side-by-side editor 
     expect(landscapeOutput.x).toBeGreaterThan(landscapeSource.x);
     await expect(sourceMarker).toBeVisible();
     await expect(luaMarker).toBeVisible();
-    await expect.poll(() => page.locator('.semantic-mapping-connectors .semantic-mapping-connector').count()).toBe(1);
+    const connector = page.locator('.semantic-mapping-connectors .semantic-mapping-connector');
+    await expect.poll(() => connector.count()).toBe(1);
+    await expect(connector).toHaveCSS('fill-opacity', '0.14');
+    await expect(connector).toHaveCSS('stroke', 'none');
+    expect(await connector.getAttribute('d')).toContain(' C ');
 });
 
 test('library setup expansion and omitted globals delimiter get distinct semantic cues', async ({ page }) => {
@@ -213,8 +222,9 @@ test('retrofade struct and method indicators start on their semantic anchors', a
     expect(Math.abs(luaStructMark!.y - luaStructBox!.y)).toBeLessThan(3);
     expect(Math.abs(sourceMethodMark!.y - sourceMethodBox!.y)).toBeLessThan(3);
     expect(Math.abs(luaMethodMark!.y - luaMethodAnnotationBox!.y)).toBeLessThan(3);
-    expect(Math.abs(luaMethodMark!.y + luaMethodMark!.height - (luaMethodBox!.y + luaMethodBox!.height))).toBeLessThan(3);
-    expect(luaMethodMark!.height).toBeGreaterThan(luaMethodBox!.height);
-    await expect(sourceMethodMarker).toHaveCSS('background-color', 'rgb(85, 201, 139)');
-    await expect(luaMethodMarker).toHaveCSS('left', '2px');
+    expect(sourceMethodMark!.height).toBeGreaterThan(sourceMethodBox!.height * 3);
+    expect(luaMethodMark!.height).toBeGreaterThan(luaMethodBox!.height * 3);
+    await expect(sourceMethodMarker).toHaveCSS('background-color', 'rgb(182, 109, 114)');
+    await expect(luaMethodMarker).toHaveCSS('left', '0px');
+    await expect(luaMethodMarker).toHaveCSS('width', '3px');
 });

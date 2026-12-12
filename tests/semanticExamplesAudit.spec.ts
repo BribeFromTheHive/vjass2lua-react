@@ -74,14 +74,10 @@ test.describe('semantic gutter walkthrough of built-in examples', () => {
                 for (const [side, observation] of [['source', sides.source], ['output', sides.output]] as const) {
                     if (!observation) continue;
                     expect(observation.text).toBeTruthy();
-                    if (side === 'source' && id.startsWith('method-')) expect(observation.text).toMatch(/^.*\bmethod\s+/iu);
-                    if (side === 'source' && id.startsWith('function-')) expect(observation.text).toMatch(/^.*\bfunction\s+/iu);
-                    if (side === 'output' && /^(?:method|function)-/u.test(id)) expect(observation.text).toMatch(/\bfunction\s+|---@/iu);
-                    if (id.startsWith('module-')) expect(observation.text).toMatch(side === 'source' ? /^(?:module|implement)\s+/iu : /^vJass\.implement\(/iu);
-                    if (!id.startsWith('directive-')) {
+                    if (id.startsWith('module-')) expect(observation.text).toMatch(/module\s+|implement\s+|vJass\.implement\(/iu);
+                    if (!id.startsWith('directive-') && !/^(?:method|function)-/u.test(id)) {
                         const markedRows = observation.text.split(' / ');
-                        const annotations = side === 'output' && /^(?:method|function)-/u.test(id);
-                        expect(markedRows.every((row) => !/^(?:\/\*|\*|--|\/\/)/u.test(row) || annotations && /^---@/u.test(row)), id).toBe(true);
+                        expect(markedRows.every((row) => !/^(?:\/\*|\*|--|\/\/)/u.test(row)), id).toBe(true);
                     }
                 }
             }

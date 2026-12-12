@@ -349,8 +349,29 @@ function SemanticMappingConnectors({ alignment }: { alignment?: SourceAlignment 
                     .map((marker) => [marker.dataset.rangeId ?? '', marker]));
                 const outputMarkers = new Map([...outputPane.querySelectorAll<HTMLElement>('[data-range-id]')]
                     .map((marker) => [marker.dataset.rangeId ?? '', marker]));
-                const paths = (alignment?.semanticRanges ?? []).flatMap((range) => {
-                    if (range.sourceMarker === false || range.outputMarker === false) return [];
+                const semanticRanges = (alignment?.semanticRanges ?? []).filter((range) =>
+                    range.sourceMarker !== false && range.outputMarker !== false,
+                );
+                const markerLineRange = (range: SourceAlignment['semanticRanges'][number], side: 'source' | 'output') => {
+                    const anchorLine = side === 'source' ? range.sourceAnchorLine : range.outputAnchorLine;
+                    const startLine = side === 'source'
+                        ? range.sourceMarkerStartLine ?? anchorLine ?? range.sourceStartLine
+                        : range.outputMarkerStartLine ?? anchorLine ?? range.outputStartLine;
+                    const endLine = side === 'source'
+                        ? range.sourceMarkerEndLine ?? anchorLine ?? range.sourceEndLine
+                        : range.outputMarkerEndLine ?? anchorLine ?? range.outputEndLine;
+                    return [startLine, endLine] as const;
+                };
+                const connectorRanges = semanticRanges.filter((range) => !semanticRanges.some((parent) => {
+                    if (parent.id === range.id || !['function', 'method'].includes(parent.kind)) return false;
+                    const [parentSourceStart, parentSourceEnd] = markerLineRange(parent, 'source');
+                    const [parentOutputStart, parentOutputEnd] = markerLineRange(parent, 'output');
+                    const [sourceStart, sourceEnd] = markerLineRange(range, 'source');
+                    const [outputStart, outputEnd] = markerLineRange(range, 'output');
+                    return parentSourceStart <= sourceStart && parentSourceEnd >= sourceEnd &&
+                        parentOutputStart <= outputStart && parentOutputEnd >= outputEnd;
+                }));
+                const paths = connectorRanges.flatMap((range) => {
                     const sourceMarker = sourceMarkers.get(range.id);
                     const outputMarker = outputMarkers.get(range.id);
                     if (!sourceMarker || !outputMarker) return [];
@@ -364,7 +385,8 @@ function SemanticMappingConnectors({ alignment }: { alignment?: SourceAlignment 
                     const sourceBottom = Math.max(sourceBounds.top, Math.min(sourceBounds.bottom, source.bottom)) - bounds.top;
                     const outputTop = Math.max(outputBounds.top, Math.min(outputBounds.bottom, output.top)) - bounds.top;
                     const outputBottom = Math.max(outputBounds.top, Math.min(outputBounds.bottom, output.bottom)) - bounds.top;
-                    return [{ id: range.id, d: `M ${x1} ${sourceTop} L ${x2} ${outputTop} L ${x2} ${outputBottom} L ${x1} ${sourceBottom} Z` }];
+                    const curve = Math.min(20, Math.max(8, (x2 - x1) * 0.45));
+                    return [{ id: range.id, d: `M ${x1} ${sourceTop} C ${x1 + curve} ${sourceTop}, ${x2 - curve} ${outputTop}, ${x2} ${outputTop} L ${x2} ${outputBottom} C ${x2 - curve} ${outputBottom}, ${x1 + curve} ${sourceBottom}, ${x1} ${sourceBottom} Z` }];
                 });
                 setGeometry((current) => {
                     const unchanged = current.width === bounds.width && current.height === bounds.height && current.paths.length === paths.length &&
@@ -386,9 +408,9 @@ function SemanticMappingConnectors({ alignment }: { alignment?: SourceAlignment 
     if (!geometry.paths.length) return null;
     return <svg className="semantic-mapping-connectors" aria-hidden="true" viewBox={`0 0 ${geometry.width} ${geometry.height}`} preserveAspectRatio="none">
         <defs><linearGradient id="semantic-mapping-gradient" x1="0" x2="1" y1="0" y2="0">
-            <stop offset="0%" stopColor="#55c98b" /><stop offset="100%" stopColor="#55c98b" />
+            <stop offset="0%" stopColor="#b66d72" /><stop offset="100%" stopColor="#639b79" />
         </linearGradient></defs>
-        {geometry.paths.map((path) => <path key={path.id} d={path.d} className="semantic-mapping-connector" />)}
+        {geometry.paths.map((path) => <path key={path.id} data-range-id={path.id} d={path.d} className="semantic-mapping-connector" />)}
     </svg>;
 }
 
