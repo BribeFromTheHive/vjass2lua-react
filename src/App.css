@@ -78,7 +78,7 @@
 .semantic-mapping-jass .semantic-mapping-range { right: 0; background: #b66d72; }
 .semantic-mapping-lua .semantic-mapping-range { left: 0; background: #639b79; }
 .semantic-mapping-connectors { position: absolute; z-index: 6; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.semantic-mapping-connector { fill: url(#semantic-mapping-gradient); fill-opacity: .14; stroke: none; pointer-events: none; }
+.semantic-mapping-connector { fill: url(#semantic-mapping-gradient); fill-opacity: .2; stroke: none; pointer-events: none; }
 
 .editor-shell .monaco-editor {
     width: 100% !important;

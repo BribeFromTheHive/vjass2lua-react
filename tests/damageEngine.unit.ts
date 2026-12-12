@@ -62,6 +62,30 @@ describe('DamageEngine benchmark', () => {
         expect(alignment.semanticRanges).toContainEqual(expect.objectContaining({
             kind: 'globals', sourceStartLine: damageGlobalsIndex + 1, sourceMarker: true, outputMarker: false,
         }));
+        for (const [operator, registration] of [
+            ['runChance', "DamageTrigger:_operatorget('runChance'"],
+            ['runChance=', "DamageTrigger:_operatorset('runChance'"],
+        ] as const) {
+            const sourceOperatorHeader = sourceLines.findIndex((line) => line.includes(`method operator ${operator} takes`));
+            const outputOperatorHeader = outputLines.findIndex((line) => line.includes(registration));
+            const operatorRange = alignment.semanticRanges.find((range) => range.id === `method-${operator.toLowerCase()}-${sourceOperatorHeader + 1}`);
+            expect(sourceOperatorHeader).toBeGreaterThanOrEqual(0);
+            expect(outputOperatorHeader).toBeGreaterThanOrEqual(0);
+            expect(alignment.semanticAnchors).toContainEqual(expect.objectContaining({
+                id: `method-${operator.toLowerCase()}-${sourceOperatorHeader + 1}`,
+                sourceLine: sourceOperatorHeader + 1,
+                outputLine: outputOperatorHeader + 1,
+            }));
+            expect(operatorRange).toMatchObject({
+                sourceStartLine: sourceOperatorHeader + 1,
+                sourceMarkerStartLine: sourceOperatorHeader + 1,
+                sourceMarkerEndLine: expect.any(Number),
+                outputMarkerStartLine: expect.any(Number),
+                outputMarkerEndLine: expect.any(Number),
+            });
+            expect(operatorRange!.outputMarkerStartLine).toBeLessThan(outputOperatorHeader + 1);
+            expect(operatorRange!.outputMarkerEndLine).toBeGreaterThan(outputOperatorHeader + 1);
+        }
         for (const name of ['FILTER_ATTACK', 'FILTER_MELEE']) {
             const sourceDeclaration = sourceLines.findIndex((line) => new RegExp(`^\\s*public constant integer ${name}\\b`, 'u').test(line));
             const outputDeclaration = outputLines.findIndex((line) => new RegExp(`^\\s*local ${name}\\b`, 'u').test(line));

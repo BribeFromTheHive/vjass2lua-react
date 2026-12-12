@@ -524,9 +524,22 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
         const mappedHeader = mappedSource[sourceIndex];
         let outputHeaderIndex = Math.max(0, mappedHeader - 1);
         const owner = sourceOwners[sourceIndex]?.toLowerCase();
+        const operator = sourceHeader.match(/^(?:(?:private|public|static)\s+)*method\s+operator\s+(\S+)\s+takes\b/iu)?.[1];
         const outputFunctionNames = owner ? [`function ${owner}.`, `function ${owner}:`] : [`function ${name}`];
         const matchingHeaders = outputLines.map((line, index) => ({ line: line.trim().toLowerCase(), index }))
-            .filter(({ line }) => outputFunctionNames.some((prefix) => line.startsWith(prefix)) && line.includes(`${name}(`));
+            .filter(({ line }) => {
+                if (operator) {
+                    const setter = operator.endsWith('=');
+                    const property = setter ? operator.slice(0, -1) : operator;
+                    const registration = line.match(/^([\w.]+):_operator(set|get)\(\s*['"]([^'"]+)['"]\s*,\s*function\s*\(/iu);
+                    const indexRegistration = line.match(/^rawset\(\s*([\w.]+)\s*,\s*['"]_(set|get)index['"]\s*,\s*function\s*\(/iu);
+                    const match = property === '[]' ? indexRegistration : registration;
+                    if (!match || owner && match[1] !== owner.toLowerCase()) return false;
+                    const isSetter = match[2].toLowerCase() === 'set';
+                    return isSetter === setter && (property === '[]' || match[3].toLowerCase() === property.toLowerCase());
+                }
+                return outputFunctionNames.some((prefix) => line.startsWith(prefix)) && line.includes(`${name}(`);
+            });
         const nearbyHeader = matchingHeaders.find(({ index }) => Math.abs(index - outputHeaderIndex) <= 5)?.index
             ?? matchingHeaders[0]?.index;
         if (nearbyHeader === undefined) continue;

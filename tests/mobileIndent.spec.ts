@@ -119,7 +119,7 @@ test('semantic expansion ranges stay visible in stacked and side-by-side editor 
     await expect(luaMarker).toBeVisible();
     const connector = page.locator('.semantic-mapping-connectors .semantic-mapping-connector');
     await expect.poll(() => connector.count()).toBe(1);
-    await expect(connector).toHaveCSS('fill-opacity', '0.14');
+    await expect(connector).toHaveCSS('fill-opacity', '0.2');
     await expect(connector).toHaveCSS('stroke', 'none');
     expect(await connector.getAttribute('d')).toContain(' C ');
 });

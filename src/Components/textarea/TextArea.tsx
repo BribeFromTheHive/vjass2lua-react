@@ -408,7 +408,7 @@ function SemanticMappingConnectors({ alignment }: { alignment?: SourceAlignment 
     if (!geometry.paths.length) return null;
     return <svg className="semantic-mapping-connectors" aria-hidden="true" viewBox={`0 0 ${geometry.width} ${geometry.height}`} preserveAspectRatio="none">
         <defs><linearGradient id="semantic-mapping-gradient" x1="0" x2="1" y1="0" y2="0">
-            <stop offset="0%" stopColor="#b66d72" /><stop offset="100%" stopColor="#639b79" />
+            <stop offset="0%" stopColor="#73b88d" /><stop offset="100%" stopColor="#73b88d" />
         </linearGradient></defs>
         {geometry.paths.map((path) => <path key={path.id} data-range-id={path.id} d={path.d} className="semantic-mapping-connector" />)}
     </svg>;

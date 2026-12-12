@@ -118,3 +118,33 @@ test('source-only contraction markers keep muted red styling', async ({ page }) 
     await expect(sourceDirectives.first()).toHaveCSS('background-color', 'rgb(182, 109, 114)');
     await page.screenshot({ path: 'test-results/semantic-mapping-source-contraction.png' });
 });
+
+test('operator methods map to their Lua registration with a visible green ribbon', async ({ page }) => {
+    await page.goto('/');
+    const sourceEditor = page.getByTestId('jass-editor');
+    const sourceInput = sourceEditor.locator('.monaco-editor textarea.inputarea');
+    await sourceInput.focus();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText([
+        'struct DamageTrigger extends array',
+        '    method operator runChance takes nothing returns real',
+        '        return 1.00',
+        '    endmethod',
+        'endstruct',
+    ].join('\n'));
+    await page.keyboard.press('Control+Home');
+    const mappingId = 'method-runchance-2';
+    const sourceMarker = page.getByTestId('semantic-mapping-jass').locator(`[data-range-id="${mappingId}"]`);
+    const luaMarker = page.getByTestId('semantic-mapping-lua').locator(`[data-range-id="${mappingId}"]`);
+    const connector = page.locator(`.semantic-mapping-connector[data-range-id="${mappingId}"]`);
+    await expect(sourceMarker).toHaveCount(1);
+    await expect(luaMarker).toHaveCount(1);
+    await expect(connector).toHaveCount(1);
+    await expect(connector).toHaveAttribute('d', /C/u);
+    await expect(connector).toHaveCSS('fill-opacity', '0.2');
+    const gradientColors = await page.locator('#semantic-mapping-gradient stop').evaluateAll((stops) =>
+        stops.map((stop) => getComputedStyle(stop).stopColor),
+    );
+    expect(gradientColors).toEqual(['rgb(115, 184, 141)', 'rgb(115, 184, 141)']);
+    await page.screenshot({ path: 'test-results/semantic-mapping-operator-green.png' });
+});
