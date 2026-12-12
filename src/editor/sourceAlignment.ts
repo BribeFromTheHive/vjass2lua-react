@@ -5,6 +5,17 @@ export interface SourceAlignment {
     sourceToOutput: number[];
     /** Zero-based output line indexes mapped to one-based source line numbers. */
     outputToSource: number[];
+    semanticRanges: SemanticSourceRange[];
+}
+
+export interface SemanticSourceRange {
+    id: string;
+    kind: 'function' | 'method';
+    name: string;
+    sourceStartLine: number;
+    sourceEndLine: number;
+    outputStartLine: number;
+    outputEndLine: number;
 }
 
 const normalizedLine = (line: string, owner?: string) => {
@@ -331,8 +342,37 @@ export const alignSourceLines = (source: string, output: string): SourceAlignmen
         outputToSource[line] = Math.max(outputToSource[line], outputToSource[line - 1]);
     }
     // Monaco line numbers are one based; keep array index zero mapped to the first line.
-    return {
-        sourceToOutput: sourceToOutput.slice(0, sourceLines.length).map((line) => line + 1),
-        outputToSource: outputToSource.slice(0, outputLines.length).map((line) => line + 1),
-    };
+    const mappedSource = sourceToOutput.slice(0, sourceLines.length).map((line) => line + 1);
+    const mappedOutput = outputToSource.slice(0, outputLines.length).map((line) => line + 1);
+    const semanticRanges: SemanticSourceRange[] = [];
+    const callableStart = /^(?:(?:private|public|static)\s+)*(function|method)\s+(?:operator\s+\S+|([\w]+))\s+takes\b/iu;
+    for (let sourceIndex = 0; sourceIndex < sourceLines.length; sourceIndex += 1) {
+        const match = sourceLines[sourceIndex].trim().match(callableStart);
+        if (!match) continue;
+        const kind = match[1].toLowerCase() as SemanticSourceRange['kind'];
+        const name = (match[2] ?? sourceLines[sourceIndex].trim().match(/operator\s+(\S+)/iu)?.[1] ?? '').toLowerCase();
+        const endPattern = kind === 'method' ? /^endmethod\b/iu : /^endfunction\b/iu;
+        let sourceEndIndex = sourceIndex + 1;
+        while (sourceEndIndex < sourceLines.length && !endPattern.test(sourceLines[sourceEndIndex].trim())) sourceEndIndex += 1;
+        if (sourceEndIndex >= sourceLines.length) continue;
+        const mappedHeader = mappedSource[sourceIndex];
+        let outputHeaderIndex = Math.max(0, mappedHeader - 1);
+        const nearbyHeader = outputLines.findIndex((line, index) => {
+            if (Math.abs(index - outputHeaderIndex) > 5 || !/^function\s+/iu.test(line.trim())) return false;
+            const header = line.trim().toLowerCase();
+            return kind === 'method' ? header.includes(`:${name}(`) || header.includes(`.${name}(`) : header.startsWith(`function ${name}(`);
+        });
+        if (nearbyHeader >= 0) outputHeaderIndex = nearbyHeader;
+        let outputEndIndex = Math.max(outputHeaderIndex, mappedSource[sourceEndIndex] - 1);
+        while (outputEndIndex < outputLines.length - 1 && !/^end\s*\)?\s*(?:--.*)?$/iu.test(outputLines[outputEndIndex].trim())) outputEndIndex += 1;
+        while (outputHeaderIndex > 0 && /^---@(?:param|return|type|generic|field|overload|class|alias|diagnostic)\b/iu.test(outputLines[outputHeaderIndex - 1].trim())) outputHeaderIndex -= 1;
+        const sourceCount = sourceEndIndex - sourceIndex + 1;
+        const outputCount = outputEndIndex - outputHeaderIndex + 1;
+        if (sourceCount === outputCount) continue;
+        semanticRanges.push({ id: `${kind}-${name}-${sourceIndex + 1}`, kind, name,
+            sourceStartLine: sourceIndex + 1, sourceEndLine: sourceEndIndex + 1,
+            outputStartLine: outputHeaderIndex + 1, outputEndLine: outputEndIndex + 1 });
+        sourceIndex = sourceEndIndex;
+    }
+    return { sourceToOutput: mappedSource, outputToSource: mappedOutput, semanticRanges };
 };

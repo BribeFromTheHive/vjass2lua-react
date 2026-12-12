@@ -181,7 +181,7 @@ export const registerJassLanguage = (monaco: typeof import('monaco-editor')) => 
     });
     monaco.languages.registerOnTypeFormattingEditProvider('jass', {
         autoFormatTriggerCharacters: ['n', 'd', 't', 'e', 'y', 's', 'p', 'f'],
-        provideOnTypeFormattingEdits(model, position, _character) {
+        provideOnTypeFormattingEdits(model, position) {
             const edit = getJassClosingKeywordOutdentEdit(monaco, model, position.lineNumber);
             return edit ? [edit] : [];
         },

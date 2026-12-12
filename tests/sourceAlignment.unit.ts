@@ -4,6 +4,15 @@ import { alignSourceLines } from '../src/editor/sourceAlignment.ts';
 import { compileSource } from '../src/parsing-modules/compiler.ts';
 
 describe('source and output line alignment', () => {
+    it('marks Emmy-expanded functions as one semantic range and leaves one-to-one functions clear', () => {
+        const alignment = alignSourceLines(
+            'function Expanded takes integer count returns nothing\n    call Ping()\nendfunction\nfunction Plain takes nothing returns nothing\nendfunction',
+            '---@param count integer\n---@return nothing\nfunction Expanded(count)\n    Ping()\nend\nfunction Plain()\nend',
+        );
+        expect(alignment.semanticRanges).toHaveLength(1);
+        expect(alignment.semanticRanges[0]).toMatchObject({ kind: 'function', name: 'expanded', sourceStartLine: 1, sourceEndLine: 3, outputStartLine: 1, outputEndLine: 5 });
+    });
+
     it('anchors corresponding lines inside preserved vJASS block comments', () => {
         const source = [
             'function Run takes nothing returns nothing',
