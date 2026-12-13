@@ -1,9 +1,10 @@
-import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type TouchEvent as ReactTouchEvent } from 'react';
 import EditorTabs from './EditorTabs.tsx';
 import EditorFooter from './EditorFooter.tsx';
 import { ConfigContext, type EditorTab } from '../../ConfigContext.ts';
 import MonacoEditor from '@monaco-editor/react';
+import { attachMonacoMobile } from 'monaco-mobile';
+import 'monaco-mobile/style.css';
 import { getJassBuiltinFunctionRanges, getJassClosingKeywordOutdentEdit, registerJassLanguage } from '../../editor/jassLanguage.ts';
 import { getLuaBuiltinRanges, registerLuaLanguage } from '../../editor/luaLanguage.ts';
 import { isGeneratedLua } from '../../parsing-modules/transcompile.ts';
@@ -44,27 +45,6 @@ type SemanticMarker = {
     minimap?: { top: number; height: number; left: number };
 };
 
-type TouchPoint = { lineNumber: number; column: number };
-type TouchSelectionMenuState = { x: number; y: number; position: TouchPoint };
-type TouchGesture = {
-    x: number;
-    y: number;
-    position?: TouchPoint;
-    moved: boolean;
-    longPressed: boolean;
-    timer: number;
-};
-type SelectionHandlePoint = { x: number; y: number };
-type SelectionHandleDrag = { edge: 'start' | 'end'; fixed: TouchPoint; moving: TouchPoint; pointerId: number; screenX: number; screenY: number };
-
-const isPositionInsideSelection = (position: TouchPoint, selection: import('monaco-editor').Selection) => {
-    const afterStart = position.lineNumber > selection.startLineNumber ||
-        (position.lineNumber === selection.startLineNumber && position.column >= selection.startColumn);
-    const beforeEnd = position.lineNumber < selection.endLineNumber ||
-        (position.lineNumber === selection.endLineNumber && position.column <= selection.endColumn);
-    return afterStart && beforeEnd;
-};
-
 const options = { selectOnLineNumbers: true, roundedSelection: false, readOnly: false,
     cursorStyle: 'line', automaticLayout: true, autoIndent: 'full', formatOnType: true, tabSize: 4,
     insertSpaces: true, detectIndentation: false, tabFocusMode: false } as const;
@@ -75,240 +55,16 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
     currentContext.current = context;
     const [semanticMarkers, setSemanticMarkers] = useState<SemanticMarker[]>([]);
     const [minimapZoomed, setMinimapZoomed] = useState(false);
-    const [mountedEditor, setMountedEditor] = useState<import('monaco-editor').editor.IStandaloneCodeEditor | null>(null);
     const alignmentRef = useRef(alignment);
     alignmentRef.current = alignment;
     const editorRef = useRef<import('monaco-editor').editor.IStandaloneCodeEditor | null>(null);
     const conversionTimer = useRef<number>();
     const minimapRestoreTimer = useRef<number>();
-    const touchSelectionMenuTimer = useRef<number>();
     const touchCleanupRef = useRef<Array<() => void>>([]);
     const touchDragRef = useRef<{ editor: import('monaco-editor').editor.IStandaloneCodeEditor; drag: TouchScrollDrag } | null>(null);
-    const [touchSelectionMenu, setTouchSelectionMenu] = useState<TouchSelectionMenuState | null>(null);
-    const [touchMenuPage, setTouchMenuPage] = useState(0);
-    const touchSelectionMenuRef = useRef(touchSelectionMenu);
-    touchSelectionMenuRef.current = touchSelectionMenu;
-    const touchMenuInteractionRef = useRef(false);
-    const [selectionHandles, setSelectionHandles] = useState<{ start: SelectionHandlePoint; end: SelectionHandlePoint } | null>(null);
-    const selectionHandlesVisible = useRef(false);
-    const touchGestureRef = useRef<TouchGesture | null>(null);
-    const tapSequenceRef = useRef<{ x: number; y: number; at: number; count: number } | null>(null);
-    const selectionHandleDragRef = useRef<SelectionHandleDrag | null>(null);
     const editorLanguage = language === 'lua' ? 'lua' : 'jass';
     const compactEditor = navigator.maxTouchPoints > 0 || window.matchMedia('(max-width: 700px)').matches;
     const content = language === 'lua' ? tab?.source ?? '' : context.codeInput;
-    const getTouchPosition = (editor: import('monaco-editor').editor.IStandaloneCodeEditor, x: number, y: number): TouchPoint | undefined => {
-        const target = editor.getTargetAtClientPoint(x, y);
-        return target?.position ? { lineNumber: target.position.lineNumber, column: target.position.column } : undefined;
-    };
-    const focusEditorForTouch = (editor: import('monaco-editor').editor.IStandaloneCodeEditor) => {
-        editor.focus();
-        editor.getDomNode()?.querySelector<HTMLTextAreaElement>('textarea.inputarea')?.focus({ preventScroll: true });
-    };
-    const applyTouchSelection = (editor: import('monaco-editor').editor.IStandaloneCodeEditor,
-        start: TouchPoint, end: TouchPoint) => {
-        const before = start.lineNumber < end.lineNumber || (start.lineNumber === end.lineNumber && start.column <= end.column);
-        editor.setSelection({
-            startLineNumber: before ? start.lineNumber : end.lineNumber,
-            startColumn: before ? start.column : end.column,
-            endLineNumber: before ? end.lineNumber : start.lineNumber,
-            endColumn: before ? end.column : start.column,
-        }, 'mobile-touch-selection');
-        editor.revealRangeInCenterIfOutsideViewport({
-            startLineNumber: before ? start.lineNumber : end.lineNumber,
-            startColumn: before ? start.column : end.column,
-            endLineNumber: before ? end.lineNumber : start.lineNumber,
-            endColumn: before ? end.column : start.column,
-        });
-        editor.focus();
-        selectionHandlesVisible.current = true;
-        updateSelectionHandles();
-    };
-    const applyTouchSelectionRef = useRef(applyTouchSelection);
-    applyTouchSelectionRef.current = applyTouchSelection;
-    const selectTouchWord = (editor: import('monaco-editor').editor.IStandaloneCodeEditor, position?: TouchPoint) => {
-        const model = editor.getModel();
-        if (!model || !position) return;
-        const word = model.getWordAtPosition(position);
-        if (word) applyTouchSelection(editor,
-            { lineNumber: position.lineNumber, column: word.startColumn },
-            { lineNumber: position.lineNumber, column: word.endColumn });
-        else editor.setPosition(position, 'mobile-touch-caret');
-    };
-    const selectTouchLine = (editor: import('monaco-editor').editor.IStandaloneCodeEditor, position?: TouchPoint) => {
-        const model = editor.getModel();
-        if (!model || !position) return;
-        const lineNumber = position.lineNumber;
-        applyTouchSelection(editor, { lineNumber, column: 1 }, { lineNumber, column: model.getLineMaxColumn(lineNumber) });
-    };
-    const openTouchSelectionMenu = (position: TouchPoint, x: number, y: number) => {
-        setTouchMenuPage(0);
-        setTouchSelectionMenu({
-            position,
-            x: x + 12,
-            y: y + 12,
-        });
-    };
-    const openTouchSelectionMenuAfter = (position: TouchPoint, x: number, y: number, delay = 240) => {
-        window.clearTimeout(touchSelectionMenuTimer.current);
-        touchSelectionMenuTimer.current = window.setTimeout(() => openTouchSelectionMenu(position, x, y), delay);
-    };
-    const openTouchSelectionMenuAfterRef = useRef(openTouchSelectionMenuAfter);
-    openTouchSelectionMenuAfterRef.current = openTouchSelectionMenuAfter;
-    const updateSelectionHandles = useCallback(() => {
-        const editor = editorRef.current;
-        if (!editor || !selectionHandlesVisible.current) {
-            setSelectionHandles(null);
-            return;
-        }
-        const selection = editor.getSelection();
-        const node = editor.getDomNode();
-        if (!selection || selection.isEmpty() || !node) {
-            setSelectionHandles(null);
-            return;
-        }
-        const bounds = node.getBoundingClientRect();
-        const drag = selectionHandleDragRef.current;
-        const dragMovingBeforeFixed = drag && (drag.moving.lineNumber < drag.fixed.lineNumber ||
-            (drag.moving.lineNumber === drag.fixed.lineNumber && drag.moving.column <= drag.fixed.column));
-        const startPosition = drag ? (dragMovingBeforeFixed ? drag.moving : drag.fixed)
-            : { lineNumber: selection.startLineNumber, column: selection.startColumn };
-        const endPosition = drag ? (dragMovingBeforeFixed ? drag.fixed : drag.moving)
-            : { lineNumber: selection.endLineNumber, column: selection.endColumn };
-        const start = editor.getScrolledVisiblePosition(startPosition);
-        const end = editor.getScrolledVisiblePosition(endPosition);
-        if (!start || !end) {
-            setSelectionHandles(null);
-            return;
-        }
-        setSelectionHandles({
-            start: { x: bounds.left + start.left, y: bounds.top + start.top + start.height },
-            end: { x: bounds.left + end.left, y: bounds.top + end.top + end.height },
-        });
-    }, []);
-    useEffect(() => {
-        const onPointerMove = (event: PointerEvent) => {
-            const drag = selectionHandleDragRef.current;
-            const editor = editorRef.current;
-            if (!drag || drag.pointerId !== event.pointerId || !editor) return;
-            const position = getTouchPosition(editor, event.clientX, event.clientY);
-            if (!position) return;
-            drag.moving = position;
-            drag.screenX = event.clientX;
-            drag.screenY = event.clientY;
-            applyTouchSelectionRef.current(editor, drag.edge === 'start' ? position : drag.fixed, drag.edge === 'end' ? position : drag.fixed);
-            event.preventDefault();
-        };
-        const onPointerEnd = (event: PointerEvent) => {
-            if (selectionHandleDragRef.current?.pointerId !== event.pointerId) return;
-            const drag = selectionHandleDragRef.current;
-            selectionHandleDragRef.current = null;
-            updateSelectionHandles();
-            const editor = editorRef.current;
-            if (event.type === 'pointerup' && drag && editor?.getSelection() && !editor.getSelection()?.isEmpty()) {
-                openTouchSelectionMenuAfterRef.current(drag.moving, drag.screenX, drag.screenY);
-            }
-        };
-        window.addEventListener('pointermove', onPointerMove, { capture: true, passive: false });
-        window.addEventListener('pointerup', onPointerEnd, true);
-        window.addEventListener('pointercancel', onPointerEnd, true);
-        return () => {
-            window.removeEventListener('pointermove', onPointerMove, true);
-            window.removeEventListener('pointerup', onPointerEnd, true);
-            window.removeEventListener('pointercancel', onPointerEnd, true);
-        };
-    }, [updateSelectionHandles]);
-    useEffect(() => {
-        if (!mountedEditor) return;
-        const selection = mountedEditor.onDidChangeCursorSelection(updateSelectionHandles);
-        const scroll = mountedEditor.onDidScrollChange(updateSelectionHandles);
-        const layout = mountedEditor.onDidLayoutChange(updateSelectionHandles);
-        const model = mountedEditor.onDidChangeModel(() => {
-            selectionHandlesVisible.current = false;
-            setSelectionHandles(null);
-            setTouchSelectionMenu(null);
-        });
-        const blur = mountedEditor.onDidBlurEditorText(() => {
-            // Monaco reports blur before the browser updates activeElement for
-            // a tapped menu button. Defer the decision until focus has settled.
-            window.requestAnimationFrame(() => {
-                if (touchSelectionMenuRef.current) return;
-                if (touchMenuInteractionRef.current) return;
-                if (document.activeElement instanceof Element && document.activeElement.closest('.touch-selection-menu')) return;
-                if (mountedEditor.hasTextFocus()) return;
-                selectionHandlesVisible.current = false;
-                setSelectionHandles(null);
-                setTouchSelectionMenu(null);
-            });
-        });
-        const updateViewport = () => updateSelectionHandles();
-        window.addEventListener('resize', updateViewport);
-        window.addEventListener('scroll', updateViewport, true);
-        window.visualViewport?.addEventListener('resize', updateViewport);
-        window.visualViewport?.addEventListener('scroll', updateViewport);
-        updateSelectionHandles();
-        return () => {
-            selection.dispose(); scroll.dispose(); layout.dispose(); model.dispose(); blur.dispose();
-            window.removeEventListener('resize', updateViewport);
-            window.removeEventListener('scroll', updateViewport, true);
-            window.visualViewport?.removeEventListener('resize', updateViewport);
-            window.visualViewport?.removeEventListener('scroll', updateViewport);
-        };
-    }, [mountedEditor, updateSelectionHandles]);
-    useEffect(() => {
-        if (!touchSelectionMenu) return;
-        const dismiss = (event: PointerEvent) => {
-            const target = event.target;
-            if (target instanceof Element && target.closest('.touch-selection-menu')) return;
-            window.clearTimeout(touchSelectionMenuTimer.current);
-            setTouchSelectionMenu(null);
-        };
-        document.addEventListener('pointerdown', dismiss, true);
-        return () => document.removeEventListener('pointerdown', dismiss, true);
-    }, [touchSelectionMenu]);
-    useLayoutEffect(() => {
-        const menu = document.querySelector<HTMLElement>('[data-testid="touch-selection-menu"]');
-        if (!menu || !touchSelectionMenu) return;
-        const viewport = window.visualViewport;
-        const left = viewport?.offsetLeft ?? 0;
-        const top = viewport?.offsetTop ?? 0;
-        const width = viewport?.width ?? window.innerWidth;
-        const height = viewport?.height ?? window.innerHeight;
-        const box = menu.getBoundingClientRect();
-        const editor = editorRef.current;
-        const selection = editor?.getSelection();
-        let anchorTop = touchSelectionMenu.y;
-        let anchorBottom = touchSelectionMenu.y;
-        if (editor && selection && !selection.isEmpty()) {
-            const node = editor.getDomNode();
-            const bounds = node?.getBoundingClientRect();
-            const a = editor.getScrolledVisiblePosition({ lineNumber: selection.startLineNumber, column: selection.startColumn });
-            const b = editor.getScrolledVisiblePosition({ lineNumber: selection.endLineNumber, column: selection.endColumn });
-            if (bounds && a && b) {
-                anchorTop = bounds.top + Math.min(a.top, b.top);
-                anchorBottom = bounds.top + Math.max(a.top + a.height, b.top + b.height);
-            }
-        }
-        const above = anchorTop - box.height - 8;
-        const below = anchorBottom + 8;
-        const y = above >= top + 8 ? above : below + box.height <= top + height - 8 ? below : Math.max(top + 8, Math.min(top + height - box.height - 8, above));
-        const x = Math.max(left + 8, Math.min(left + width - box.width - 8, touchSelectionMenu.x));
-        if (Math.abs(x - touchSelectionMenu.x) > .5 || Math.abs(y - touchSelectionMenu.y) > .5) setTouchSelectionMenu({ ...touchSelectionMenu, x, y });
-    }, [touchSelectionMenu]);
-    useEffect(() => {
-        if (!touchSelectionMenu) return;
-        const reposition = () => setTouchSelectionMenu((current) => current ? { ...current } : current);
-        window.addEventListener('resize', reposition);
-        window.addEventListener('scroll', reposition, true);
-        window.visualViewport?.addEventListener('resize', reposition);
-        window.visualViewport?.addEventListener('scroll', reposition);
-        return () => {
-            window.removeEventListener('resize', reposition);
-            window.removeEventListener('scroll', reposition, true);
-            window.visualViewport?.removeEventListener('resize', reposition);
-            window.visualViewport?.removeEventListener('scroll', reposition);
-        };
-    }, [touchSelectionMenu]);
     const updateSemanticMarkers = useCallback(() => {
         const editor = editorRef.current;
         if (!editor) return;
@@ -385,8 +141,6 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
     }, [content, context.focusLine, language]);
     useEffect(() => () => {
         window.clearTimeout(conversionTimer.current);
-        window.clearTimeout(touchSelectionMenuTimer.current);
-        if (touchGestureRef.current) window.clearTimeout(touchGestureRef.current.timer);
     }, []);
     useEffect(() => () => touchCleanupRef.current.forEach((cleanup) => cleanup()), []);
     useEffect(() => {
@@ -472,166 +226,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                 return;
             }
         }
-        const editorTextSurface = target.closest('.monaco-editor');
-        const editorControl = target.closest('.minimap, .scrollbar, .margin, .suggest-widget, .monaco-editor-hover, .monaco-editor-overlaymessage, .touch-selection-menu, .touch-selection-handle');
-        if (!compactEditor || !editorTextSurface || editorControl) return;
-        // Monaco's mobile editor relies on its hidden input receiving focus to
-        // request the on-screen keyboard. Blank lines have no .view-lines text
-        // target, so focus any editor surface synchronously during the trusted
-        // gesture instead of requiring a rendered token or existing text.
-        if (language === 'jass') focusEditorForTouch(editor);
-        window.clearTimeout(touchSelectionMenuTimer.current);
-        setTouchSelectionMenu(null);
-        const position = getTouchPosition(editor, touch.clientX, touch.clientY);
-        const gesture: TouchGesture = {
-            x: touch.clientX, y: touch.clientY, position, moved: false, longPressed: false, timer: 0,
-        };
-        gesture.timer = window.setTimeout(() => {
-            if (touchGestureRef.current !== gesture || gesture.moved || !gesture.position) return;
-            gesture.longPressed = true;
-            const selection = editor.getSelection();
-            if (!selection || selection.isEmpty()) selectTouchWord(editor, gesture.position);
-            else {
-                selectionHandlesVisible.current = true;
-                updateSelectionHandles();
-            }
-            openTouchSelectionMenuAfter(gesture.position, gesture.x, gesture.y);
-        }, 480);
-        touchGestureRef.current = gesture;
     };
-    const onEditorPointerDownCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
-        if (!compactEditor || event.pointerType !== 'touch') return;
-        const editor = editorRef.current;
-        const target = event.target instanceof Element ? event.target : null;
-        if (!editor || !target || target.closest('.suggest-widget, .monaco-editor-hover, .monaco-editor-overlaymessage')) return;
-        const selection = editor.getSelection();
-        const position = getTouchPosition(editor, event.clientX, event.clientY);
-        if (!position) return;
-        if (!selection || selection.isEmpty() || isPositionInsideSelection(position, selection)) return;
-        editor.setSelection({ startLineNumber: position.lineNumber, startColumn: position.column,
-            endLineNumber: position.lineNumber, endColumn: position.column }, 'mobile-touch-caret');
-        selectionHandlesVisible.current = false;
-        setSelectionHandles(null);
-        setTouchSelectionMenu(null);
-        tapSequenceRef.current = null;
-    };
-    const onEditorTouchMoveCapture = (event: ReactTouchEvent<HTMLDivElement>) => {
-        const gesture = touchGestureRef.current;
-        const touch = event.touches[0];
-        if (!gesture || !touch) return;
-        if (Math.hypot(touch.clientX - gesture.x, touch.clientY - gesture.y) > 10) {
-            gesture.moved = true;
-            window.clearTimeout(gesture.timer);
-        }
-    };
-    const onEditorTouchEndCapture = (event: ReactTouchEvent<HTMLDivElement>) => {
-        const gesture = touchGestureRef.current;
-        if (!gesture) return;
-        touchGestureRef.current = null;
-        window.clearTimeout(gesture.timer);
-        // iOS is stricter than desktop browsers about opening the virtual
-        // keyboard from focus(). Reaffirm focus in the trusted touchend event
-        // for taps, including blank lines with no Monaco hit-test position.
-        if (!gesture.moved && language === 'jass' && editorRef.current) focusEditorForTouch(editorRef.current);
-        const position = gesture.position;
-        if (gesture.moved || gesture.longPressed || !position) return;
-        const touch = event.changedTouches[0];
-        if (!touch || Math.hypot(touch.clientX - gesture.x, touch.clientY - gesture.y) > 10) return;
-        const now = Date.now();
-        const previous = tapSequenceRef.current;
-        const isSameSequence = previous && now - previous.at < 600 && Math.hypot(touch.clientX - previous.x, touch.clientY - previous.y) < 28;
-        const count = isSameSequence ? previous.count + 1 : 1;
-        const editor = editorRef.current;
-        if (!editor) return;
-        const currentSelection = editor.getSelection();
-        if (currentSelection && !currentSelection.isEmpty() && !isPositionInsideSelection(position, currentSelection)) {
-            editor.setSelection({ startLineNumber: position.lineNumber, startColumn: position.column,
-                endLineNumber: position.lineNumber, endColumn: position.column }, 'mobile-touch-caret');
-            selectionHandlesVisible.current = false;
-            setSelectionHandles(null);
-            setTouchSelectionMenu(null);
-            tapSequenceRef.current = null;
-            return;
-        }
-        if (count === 2) window.requestAnimationFrame(() => {
-            selectTouchWord(editor, position);
-            openTouchSelectionMenuAfter(position, gesture.x, gesture.y);
-        });
-        else if (count >= 3) {
-            window.requestAnimationFrame(() => {
-                selectTouchLine(editor, position);
-                openTouchSelectionMenuAfter(position, gesture.x, gesture.y);
-            });
-            tapSequenceRef.current = null;
-            return;
-        }
-        tapSequenceRef.current = { x: touch.clientX, y: touch.clientY, at: now, count };
-    };
-    const onEditorContextMenuCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
-        if (!compactEditor) return;
-        const target = event.target instanceof Element ? event.target : null;
-        if (!target?.closest('.view-lines, .selected-text')) return;
-        const editor = editorRef.current;
-        if (!editor) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const position = getTouchPosition(editor, event.clientX, event.clientY);
-        if (!position) return;
-        if (editor.getSelection()?.isEmpty()) selectTouchWord(editor, position);
-        openTouchSelectionMenuAfter(position, event.clientX, event.clientY);
-    };
-    const runTouchMenuAction = async (action: 'word' | 'line' | 'all' | 'copy' | 'cut' | 'paste') => {
-        const editor = editorRef.current;
-        const menu = touchSelectionMenu;
-        if (!editor || !menu) return;
-        touchMenuInteractionRef.current = true;
-        const model = editor.getModel();
-        if (!model) return;
-        if (action === 'word') selectTouchWord(editor, menu.position);
-        else if (action === 'line') selectTouchLine(editor, menu.position);
-        else if (action === 'all') {
-            const lineCount = model.getLineCount();
-            applyTouchSelection(editor, { lineNumber: 1, column: 1 }, { lineNumber: lineCount, column: model.getLineMaxColumn(lineCount) });
-        } else {
-            const selection = editor.getSelection();
-            const text = selection ? model.getValueInRange(selection) : '';
-            if (action === 'copy' || action === 'cut') {
-                try {
-                    await navigator.clipboard.writeText(text);
-                    if (action === 'cut' && language === 'jass' && selection && !selection.isEmpty()) {
-                        editor.executeEdits('mobile-touch-cut', [{ range: selection, text: '' }]);
-                    }
-                } catch {
-                    currentContext.current.setStatus({ kind: 'error', message: 'Clipboard access was denied.' });
-                }
-            } else if (action === 'paste' && language === 'jass') {
-                try {
-                    const pasted = await navigator.clipboard.readText();
-                    if (selection) editor.executeEdits('mobile-touch-paste', [{ range: selection, text: pasted, forceMoveMarkers: true }]);
-                } catch {
-                    currentContext.current.setStatus({ kind: 'error', message: 'Clipboard access was denied.' });
-                }
-            }
-        }
-        setTouchSelectionMenu(null);
-        editor.focus();
-        window.requestAnimationFrame(() => { touchMenuInteractionRef.current = false; });
-    };
-    const startSelectionHandleDrag = (edge: 'start' | 'end', event: ReactPointerEvent<HTMLButtonElement>) => {
-        const editor = editorRef.current;
-        const selection = editor?.getSelection();
-        if (!selection || !editor) return;
-        const moving = edge === 'start'
-            ? { lineNumber: selection.startLineNumber, column: selection.startColumn }
-            : { lineNumber: selection.endLineNumber, column: selection.endColumn };
-        selectionHandleDragRef.current = { edge, moving, pointerId: event.pointerId, screenX: event.clientX, screenY: event.clientY, fixed: edge === 'start'
-            ? { lineNumber: selection.endLineNumber, column: selection.endColumn }
-            : { lineNumber: selection.startLineNumber, column: selection.startColumn } };
-        try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Synthetic pointer events used by tests have no active pointer. */ }
-        event.preventDefault();
-        event.stopPropagation();
-    };
-    const stopSelectionHandleDrag = () => { selectionHandleDragRef.current = null; };
     const updateSource = (source: string) => {
         const ctx = currentContext.current;
         if (language !== 'jass' || source === ctx.codeInput) return;
@@ -648,6 +243,21 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
             }, 600);
         }
     };
+    const handlePastedSource = (pasted: string) => {
+        if (language !== 'jass') return;
+        const ctx = currentContext.current;
+        if (isGeneratedLua(pasted) || detectSourceKind(pasted) === 'lua') {
+            ctx.setSourceLanguage('lua'); ctx.setNeedsConversion(false);
+            ctx.setStatus({ kind: 'info', message: 'Pasted Lua.' }); return;
+        }
+        ctx.setSourceLanguage('jass');
+        if (!pasted.trim()) return;
+        ctx.beginAutoOutputSession(ctx.activeTabId);
+        if (ctx.conversionMode === 'paste-copy') {
+            window.clearTimeout(conversionTimer.current);
+            convertEditorSource(ctx, pasted, undefined, { automatic: true, pasteSession: true, copy: true });
+        }
+    };
     return <section className={'editor-pane editor-pane-' + language} aria-label={language === 'lua' ? 'Lua editor' : 'vJASS editor'}>
         <div className="editor-pane-heading">
             <div className={'source-mode-label source-mode-' + language}>
@@ -657,10 +267,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         </div>
         <EditorTabs language={language} />
         <div className="editor-shell" data-testid={language === 'lua' ? 'lua-editor' : 'jass-editor'} data-language={editorLanguage} data-minimap-zoomed={minimapZoomed}
-            onTouchStartCapture={onEditorTouchStartCapture} onTouchMoveCapture={onEditorTouchMoveCapture}
-            onTouchEndCapture={onEditorTouchEndCapture} onTouchCancelCapture={onEditorTouchEndCapture}
-            onPointerDownCapture={onEditorPointerDownCapture}
-            onContextMenuCapture={onEditorContextMenuCapture}>
+            onTouchStartCapture={onEditorTouchStartCapture}>
             <div className="editor-mount">
                 <MonacoEditor width="100%" height="100%" language={editorLanguage}
                     path={`file:///workspace/${language}/${tab?.id ?? (language === 'lua' ? 'empty' : context.activeTabId)}`}
@@ -680,7 +287,12 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                     beforeMount={(monaco) => { registerJassLanguage(monaco); registerLuaLanguage(monaco); }}
                     onMount={(editor, monaco) => {
                         editorRef.current = editor;
-                        setMountedEditor(editor);
+                        attachMonacoMobile(editor, {
+                            enabled: compactEditor,
+                            editable: language === 'jass',
+                            onClipboardError: () => currentContext.current.setStatus({ kind: 'error', message: 'Clipboard access was denied.' }),
+                            onAction: (action) => { if (action === 'paste') handlePastedSource(editor.getValue()); },
+                        });
                         updateSemanticMarkers();
                         const editorNode = editor.getDomNode();
                         const zoomMinimap = (zoomed: boolean) => {
@@ -717,7 +329,6 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                             editor.onDidDispose(() => {
                                 if (editorRef.current === editor) {
                                     editorRef.current = null;
-                                    setMountedEditor(null);
                                 }
                                 window.clearTimeout(minimapRestoreTimer.current);
                             });
@@ -875,8 +486,6 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                         };
                         updateDiagnostics(editor.getValue());
                         editor.onDidChangeModelContent((change) => {
-                            window.clearTimeout(touchSelectionMenuTimer.current);
-                            setTouchSelectionMenu(null);
                             updateApiHighlights();
                             if (language === 'lua') {
                                 const link = scrollLink.current;
@@ -926,25 +535,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                             const ctx = currentContext.current;
                             if (language === 'jass' && source !== ctx.codeInput) updateSource(source);
                         });
-                        if (language === 'jass') editor.onDidPaste(() => {
-                            const ctx = currentContext.current;
-                            const pasted = editor.getValue();
-                            if (isGeneratedLua(pasted) || detectSourceKind(pasted) === 'lua') {
-                                ctx.setSourceLanguage('lua'); ctx.setNeedsConversion(false);
-                                ctx.setStatus({ kind: 'info', message: 'Pasted Lua.' }); return;
-                            }
-                            ctx.setSourceLanguage('jass'); updateDiagnostics(pasted);
-                            if (!pasted.trim()) return;
-                            ctx.beginAutoOutputSession(ctx.activeTabId);
-                            if (ctx.conversionMode === 'paste-copy') {
-                                window.clearTimeout(conversionTimer.current);
-                                convertEditorSource(ctx, pasted, undefined, {
-                                    automatic: true,
-                                    pasteSession: true,
-                                    copy: ctx.conversionMode === 'paste-copy',
-                                });
-                            }
-                        });
+                        if (language === 'jass') editor.onDidPaste(() => handlePastedSource(editor.getValue()));
                     }} />
                 <div className={'semantic-mapping-gutter semantic-mapping-' + language} aria-hidden="true" data-testid={`semantic-mapping-${language}`}>
                     {semanticMarkers.map((marker) => <Fragment key={marker.id}>
@@ -957,38 +548,6 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                     </Fragment>)}
                 </div>
             </div>
-            {compactEditor && touchSelectionMenu && createPortal(<div className="touch-selection-menu" aria-label="Text selection actions"
-                data-testid="touch-selection-menu" style={{ left: touchSelectionMenu.x, top: touchSelectionMenu.y }}
-                onPointerDown={(event) => { touchMenuInteractionRef.current = true; event.stopPropagation(); }}
-                onPointerUp={() => window.requestAnimationFrame(() => { touchMenuInteractionRef.current = false; })}
-                onPointerCancel={() => { touchMenuInteractionRef.current = false; }}>
-                {touchMenuPage > 0 && <button className="touch-selection-menu-nav" type="button" aria-label="Previous actions" onClick={() => setTouchMenuPage((page) => page - 1)}>‹</button>}
-                <div className="touch-selection-menu-items" role="menu">
-                {touchMenuPage === 0 && <>
-                <button type="button" role="menuitem" onClick={() => void runTouchMenuAction('word')}>Select word</button>
-                <button type="button" role="menuitem" onClick={() => void runTouchMenuAction('line')}>Select line</button>
-                </>}
-                {touchMenuPage === 1 && <>
-                <button type="button" role="menuitem" onClick={() => void runTouchMenuAction('all')}>Select all</button>
-                <button type="button" role="menuitem" onClick={() => void runTouchMenuAction('copy')}>Copy</button>
-                </>}
-                {touchMenuPage === 2 && language === 'jass' && <>
-                    <button type="button" role="menuitem" onClick={() => void runTouchMenuAction('cut')}>Cut</button>
-                    <button type="button" role="menuitem" onClick={() => void runTouchMenuAction('paste')}>Paste</button>
-                </>}
-                </div>
-                {touchMenuPage < (language === 'jass' ? 2 : 1) && <button className="touch-selection-menu-nav" type="button" aria-label="More actions" onClick={() => setTouchMenuPage((page) => page + 1)}>›</button>}
-            </div>, document.body)}
-            {compactEditor && selectionHandles && createPortal(<>
-                {(['start', 'end'] as const).map((edge) => {
-                    const point = selectionHandles[edge];
-                    return <button key={edge} type="button" className="touch-selection-handle"
-                        aria-label={`Move selection ${edge}`} data-testid={`touch-selection-handle-${edge}`}
-                        style={{ left: point.x - 22, top: point.y - 5 }}
-                        onPointerDown={(event) => startSelectionHandleDrag(edge, event)}
-                        onPointerUp={stopSelectionHandleDrag} onPointerCancel={stopSelectionHandleDrag} />;
-                })}
-            </>, document.body)}
         </div>
     </section>;
 }
