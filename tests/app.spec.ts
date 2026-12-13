@@ -349,13 +349,16 @@ test('conversion dropdown has three modes and a separate chevron activator', asy
 });
 
 test('links vertical and horizontal Monaco scrolling between panes', async ({ page }) => {
-    const longComment = '//' + ' long horizontal source content '.repeat(12);
-    const functions = Array.from({ length: 24 }, (_, index) => [
-        `function Scroll${index} takes nothing returns nothing`,
-        `    // body row ${index}`,
-        'endfunction',
-    ].join('\n'));
-    await replaceEditorText(page, [longComment, ...functions].join('\n'));
+    const longFunctionName = `Scroll${'Long'.repeat(30)}`;
+    const functions = [
+        [`function ${longFunctionName} takes nothing returns nothing`, '    call DoNothing()', 'endfunction'].join('\n'),
+        ...Array.from({ length: 24 }, (_, index) => [
+            `function Scroll${index} takes nothing returns nothing`,
+            `    // body row ${index}`,
+            'endfunction',
+        ].join('\n')),
+    ];
+    await replaceEditorText(page, functions.join('\n'));
     await expect(page.getByRole('tab', { name: 'Untitled 1.lua', exact: true })).toBeVisible();
     const sourceEditor = page.getByTestId('jass-editor').locator('.monaco-editor');
     const luaEditor = page.getByTestId('lua-editor').locator('.monaco-editor');

@@ -18,7 +18,7 @@ type ScrollLink = {
     lua?: import('monaco-editor').editor.IStandaloneCodeEditor;
     syncing: boolean;
     alignment?: SourceAlignment;
-    expectedVertical?: { editor: import('monaco-editor').editor.IStandaloneCodeEditor; top: number };
+    expectedVertical?: { editor: import('monaco-editor').editor.IStandaloneCodeEditor; top: number; left: number };
     ignoreVerticalFor?: import('monaco-editor').editor.IStandaloneCodeEditor;
 };
 
@@ -778,7 +778,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                             const maxVertical = Math.max(0, targetEditor.getScrollHeight() - targetEditor.getLayoutInfo().height);
                             const targetScrollTop = Math.min(maxVertical, Math.max(0, targetEditor.getTopForLineNumber(targetLine) + lineOffset));
                             if (Math.abs(targetEditor.getScrollTop() - targetScrollTop) > 1) {
-                                link.expectedVertical = { editor: targetEditor, top: targetScrollTop };
+                                link.expectedVertical = { editor: targetEditor, top: targetScrollTop, left: targetEditor.getScrollLeft() };
                                 targetEditor.setScrollTop(targetScrollTop);
                             }
                         };
@@ -801,6 +801,12 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                                 }
                             }
                         };
+                        editor.onDidChangeCursorPosition(() => {
+                            const link = scrollLink.current;
+                            const peer = language === 'jass' ? link.lua : link.jass;
+                            if (!peer || link.syncing) return;
+                            syncHorizontalFrom(editor, peer);
+                        });
                         if (language === 'lua') editor.onDidChangeModel(() => {
                             const link = scrollLink.current;
                             link.ignoreVerticalFor = editor;
@@ -824,7 +830,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                             if (link.expectedVertical?.editor === editor) {
                                 const expected = link.expectedVertical;
                                 link.expectedVertical = undefined;
-                                if (Math.abs(event.scrollTop - expected.top) <= 1) return;
+                                if (Math.abs(event.scrollTop - expected.top) <= 1 && Math.abs(event.scrollLeft - expected.left) <= 1) return;
                             }
                             if (link.syncing) return;
                             const peer = language === 'jass' ? link.lua : link.jass;
@@ -899,9 +905,21 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                             if (language === 'jass' && change.changes.some(({ text }) => text === '}')) {
                                 const position = editor.getPosition();
                                 const model = editor.getModel();
-                                if (position && model && /^\s*\}\s*$/u.test(model.getLineContent(position.lineNumber)) &&
-                                    model.getLineFirstNonWhitespaceColumn(position.lineNumber) > 1) {
-                                    editor.trigger('electric-outdent', 'editor.action.outdentLines', null);
+                                if (position && model) {
+                                    const line = model.getLineContent(position.lineNumber);
+                                    const firstContentColumn = model.getLineFirstNonWhitespaceColumn(position.lineNumber);
+                                    if (/^\s*\}\s*$/u.test(line) && firstContentColumn > 1) {
+                                        const indentation = line.slice(0, firstContentColumn - 1);
+                                        const { insertSpaces, tabSize } = model.getOptions();
+                                        const indentUnit = insertSpaces ? ' '.repeat(tabSize) : '\t';
+                                        const nextIndentation = indentation.endsWith(indentUnit)
+                                            ? indentation.slice(0, -indentUnit.length)
+                                            : indentation.replace(/[ \t]{1,4}$/u, '');
+                                        editor.executeEdits('vjass-zinc-brace-outdent', [{
+                                            range: new monaco.Range(position.lineNumber, 1, position.lineNumber, firstContentColumn),
+                                            text: nextIndentation,
+                                        }]);
+                                    }
                                 }
                             }
                             const source = editor.getValue(); updateDiagnostics(source);
