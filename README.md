@@ -27,7 +27,7 @@ The first **How to use** tab at the bottom of the app walks through this workflo
 
 ## Mobile editor
 
-The editor uses [monaco-mobile on npm](https://www.npmjs.com/package/monaco-mobile) (`^0.2.0`) for touch selection gestures, draggable selection handles, the compact selection and clipboard menu, and Monaco's standard suggestion, snippet, and find contributions. The package is maintained independently in the [Monaco Mobile GitHub repository](https://github.com/BribeFromTheHive/monaco-mobile), with a [working proof-of-concept demo](https://bribefromthehive.github.io/monaco-mobile/). The app supplies its JASS/Lua language data and preserves its paste-to-convert behavior through the package callback. App-specific minimap and scrollbar navigation remains in the editor component.
+The editor uses [monaco-mobile on npm](https://www.npmjs.com/package/monaco-mobile) (`^0.2.1`) for touch selection gestures, draggable selection handles, the compact selection and clipboard menu, and Monaco's standard suggestion, snippet, and find contributions. The package is maintained independently in the [Monaco Mobile GitHub repository](https://github.com/BribeFromTheHive/monaco-mobile), with a [working proof-of-concept demo](https://bribefromthehive.github.io/monaco-mobile/). The app supplies its JASS/Lua language data and preserves its paste-to-convert behavior through the package callback. App-specific minimap and scrollbar navigation remains in the editor component.
 
 ## Editor options
 
