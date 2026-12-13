@@ -1,17 +1,23 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-const sourceText = 'function foo takes nothing returns nothing\n    call DoNothing()\nendfunction';
-
 async function enterSource(page: Page) {
     await page.goto('/');
     const pane = page.getByTestId('jass-editor');
     const input = pane.locator('.monaco-editor textarea.inputarea');
-    await expect(pane.locator('.view-lines')).toBeVisible();
+    const sourceLines = pane.locator('.view-lines');
+    await expect(sourceLines).toBeVisible();
     await input.focus();
     await page.keyboard.press('Control+A');
     await page.keyboard.press('Backspace');
-    await page.keyboard.type(sourceText);
-    await expect(pane.locator('.view-lines')).toContainText('function foo takes nothing returns nothing');
+    await page.keyboard.type('function foo takes nothing returns nothing');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('call DoNothing()');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('endfunction');
+    await expect(sourceLines).toContainText('function foo takes nothing returns nothing');
+    await expect(sourceLines).toContainText('call DoNothing()');
     await expect(page.getByTestId('lua-editor').locator('.view-lines')).toContainText('function foo', { timeout: 30_000 });
     return pane;
 }
@@ -188,6 +194,7 @@ test.describe('mobile touch selection', () => {
         const point = await wordPoint(pane, 'function foo takes nothing returns nothing', 'foo');
         await dispatchLongPress(page, point);
         await expect(page.getByTestId('touch-selection-menu')).toBeVisible({ timeout: 1500 });
+        await page.getByRole('button', { name: 'More actions' }).click();
         const selectAllButton = page.getByRole('menuitem', { name: 'Select all' });
         const selectAllBounds = await selectAllButton.boundingBox();
         if (!selectAllBounds) throw new Error('Select all menu item was not rendered.');
@@ -210,6 +217,67 @@ test.describe('mobile touch selection', () => {
         await page.keyboard.type('x');
         await expect(page.getByTestId('touch-selection-menu')).toHaveCount(0);
         await expect(pane.locator('.view-lines')).toContainText('function x takes nothing returns nothing');
+    });
+
+    test('selection menu stays compact and exposes overflow actions without a dismiss row', async ({ page }) => {
+        const pane = await enterSource(page);
+        const point = await wordPoint(pane, 'function foo takes nothing returns nothing', 'foo');
+        await dispatchLongPress(page, point);
+        const menu = page.getByTestId('touch-selection-menu');
+        await expect(menu).toBeVisible({ timeout: 1500 });
+        const bounds = await menu.boundingBox();
+        if (!bounds) throw new Error('Selection menu was not positioned.');
+        expect(bounds.width).toBeLessThan(390);
+        expect(bounds.height).toBeLessThanOrEqual(56);
+        const appearance = await menu.evaluate((element) => ({
+            background: getComputedStyle(element).backgroundColor,
+            blur: getComputedStyle(element).backdropFilter,
+            actionHeight: getComputedStyle(element.querySelector('.touch-selection-menu-items button') as HTMLElement).minHeight,
+            navWidth: getComputedStyle(element.querySelector('.touch-selection-menu-nav') as HTMLElement).width,
+        }));
+        expect(appearance.background).toMatch(/rgba\([^)]*,\s*0?\.\d+\)/u);
+        expect(appearance.blur).toContain('blur');
+        expect(Number.parseFloat(appearance.actionHeight)).toBeGreaterThanOrEqual(44);
+        expect(Number.parseFloat(appearance.navWidth)).toBeGreaterThanOrEqual(44);
+        await expect(menu.getByRole('menuitem', { name: 'Dismiss' })).toHaveCount(0);
+        await expect(menu.getByRole('button', { name: 'More actions' })).toBeVisible();
+        await expect(menu.getByRole('menuitem', { name: 'Select all' })).toHaveCount(0);
+        await expect(menu).toHaveScreenshot('mobile-selection-menu.png', { animations: 'disabled' });
+        await menu.getByRole('button', { name: 'More actions' }).click();
+        await expect(menu.getByRole('menuitem', { name: 'Select all' })).toBeVisible();
+        await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeVisible();
+        await menu.getByRole('button', { name: 'More actions' }).click();
+        const paste = menu.getByRole('menuitem', { name: 'Paste' });
+        await expect(paste).toBeVisible();
+        await expect.poll(async () => {
+            const bounds = await paste.boundingBox();
+            if (!bounds) return false;
+            return page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[role="menuitem"]')?.textContent?.trim() === 'Paste',
+                { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 });
+        }).toBe(true);
+    });
+
+    test('collapsing a selection removes its handles', async ({ page }) => {
+        const pane = await enterSource(page);
+        const point = await wordPoint(pane, 'function foo takes nothing returns nothing', 'foo');
+        await tapAt(page, point.x, point.y);
+        await page.waitForTimeout(70);
+        await tapAt(page, point.x, point.y);
+        await expect(page.getByTestId('touch-selection-handle-start')).toBeVisible();
+        await pane.locator('.monaco-editor textarea.inputarea').press('ArrowRight');
+        await expect(page.getByTestId('touch-selection-handle-start')).toHaveCount(0);
+    });
+
+    test('switching editors clears the inactive editor selection handles', async ({ page }) => {
+        const pane = await enterSource(page);
+        const point = await wordPoint(pane, 'function foo takes nothing returns nothing', 'foo');
+        await tapAt(page, point.x, point.y);
+        await page.waitForTimeout(70);
+        await tapAt(page, point.x, point.y);
+        await expect(page.getByTestId('touch-selection-handle-start')).toBeVisible();
+        await page.getByTestId('lua-editor').locator('.monaco-editor textarea.inputarea').evaluate((element) => (element as HTMLTextAreaElement).focus());
+        await expect(page.getByTestId('touch-selection-handle-start')).toHaveCount(0);
+        await expect(page.getByTestId('touch-selection-handle-end')).toHaveCount(0);
     });
 
     test('opening the menu on an existing selection preserves its range', async ({ page }) => {

@@ -9,7 +9,7 @@ npm install
 npm run dev
 ```
 
-Create a production build with `npm run build`. Run compiler tests with `npm run test:unit` and browser tests with `npm run test:e2e`.
+Create a production build with `npm run build`. Run compiler tests with `npm run test:unit`, browser tests with `npm run test:e2e`, and mobile touch emulation with `npm run test:e2e:mobile`. GitHub Actions runs lint, these test suites, and the production build on pull requests and pushes to `master`. Mobile test coverage and device-only checks are documented in [Mobile editor verification](docs/mobile-editor-testing.md). Existing source-layer research and the extraction decision are in [Monaco mobile support research](docs/monaco-mobile-research.md).
 
 ## Editor workflow
 

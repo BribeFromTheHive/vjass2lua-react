@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
     testDir: './tests',
-    testMatch: ['**/mobileScrollbar.spec.ts', '**/mobileTouchSelection.spec.ts'],
+    testMatch: ['**/mobileScrollbar.spec.ts', '**/mobileTouchSelection.spec.ts', '**/mobileAutocomplete.spec.ts'],
     fullyParallel: false,
     reporter: 'line',
     use: {

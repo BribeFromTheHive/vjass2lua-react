@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type MutableRefObject, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from 'react';
 import { createPortal } from 'react-dom';
 import EditorTabs from './EditorTabs.tsx';
 import EditorFooter from './EditorFooter.tsx';
@@ -57,6 +57,14 @@ type TouchGesture = {
 type SelectionHandlePoint = { x: number; y: number };
 type SelectionHandleDrag = { edge: 'start' | 'end'; fixed: TouchPoint; moving: TouchPoint; pointerId: number; screenX: number; screenY: number };
 
+const isPositionInsideSelection = (position: TouchPoint, selection: import('monaco-editor').Selection) => {
+    const afterStart = position.lineNumber > selection.startLineNumber ||
+        (position.lineNumber === selection.startLineNumber && position.column >= selection.startColumn);
+    const beforeEnd = position.lineNumber < selection.endLineNumber ||
+        (position.lineNumber === selection.endLineNumber && position.column <= selection.endColumn);
+    return afterStart && beforeEnd;
+};
+
 const options = { selectOnLineNumbers: true, roundedSelection: false, readOnly: false,
     cursorStyle: 'line', automaticLayout: true, autoIndent: 'full', formatOnType: true, tabSize: 4,
     insertSpaces: true, detectIndentation: false, tabFocusMode: false } as const;
@@ -77,6 +85,10 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
     const touchCleanupRef = useRef<Array<() => void>>([]);
     const touchDragRef = useRef<{ editor: import('monaco-editor').editor.IStandaloneCodeEditor; drag: TouchScrollDrag } | null>(null);
     const [touchSelectionMenu, setTouchSelectionMenu] = useState<TouchSelectionMenuState | null>(null);
+    const [touchMenuPage, setTouchMenuPage] = useState(0);
+    const touchSelectionMenuRef = useRef(touchSelectionMenu);
+    touchSelectionMenuRef.current = touchSelectionMenu;
+    const touchMenuInteractionRef = useRef(false);
     const [selectionHandles, setSelectionHandles] = useState<{ start: SelectionHandlePoint; end: SelectionHandlePoint } | null>(null);
     const selectionHandlesVisible = useRef(false);
     const touchGestureRef = useRef<TouchGesture | null>(null);
@@ -130,17 +142,11 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         applyTouchSelection(editor, { lineNumber, column: 1 }, { lineNumber, column: model.getLineMaxColumn(lineNumber) });
     };
     const openTouchSelectionMenu = (position: TouchPoint, x: number, y: number) => {
-        const viewport = window.visualViewport;
-        const viewportLeft = viewport?.offsetLeft ?? 0;
-        const viewportTop = viewport?.offsetTop ?? 0;
-        const viewportWidth = viewport?.width ?? window.innerWidth;
-        const viewportHeight = viewport?.height ?? window.innerHeight;
-        const menuWidth = Math.min(232, viewportWidth - 16);
-        const menuHeight = Math.min(320, viewportHeight - 16);
+        setTouchMenuPage(0);
         setTouchSelectionMenu({
             position,
-            x: Math.max(viewportLeft + 8, Math.min(viewportLeft + viewportWidth - menuWidth - 8, x + 12)),
-            y: Math.max(viewportTop + 8, Math.min(viewportTop + viewportHeight - menuHeight - 8, y + 12)),
+            x: x + 12,
+            y: y + 12,
         });
     };
     const openTouchSelectionMenuAfter = (position: TouchPoint, x: number, y: number, delay = 240) => {
@@ -151,7 +157,10 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
     openTouchSelectionMenuAfterRef.current = openTouchSelectionMenuAfter;
     const updateSelectionHandles = useCallback(() => {
         const editor = editorRef.current;
-        if (!editor || !selectionHandlesVisible.current) return;
+        if (!editor || !selectionHandlesVisible.current) {
+            setSelectionHandles(null);
+            return;
+        }
         const selection = editor.getSelection();
         const node = editor.getDomNode();
         if (!selection || selection.isEmpty() || !node) {
@@ -160,8 +169,12 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         }
         const bounds = node.getBoundingClientRect();
         const drag = selectionHandleDragRef.current;
-        const startPosition = drag?.edge === 'start' ? drag.moving : drag?.fixed ?? { lineNumber: selection.startLineNumber, column: selection.startColumn };
-        const endPosition = drag?.edge === 'end' ? drag.moving : drag?.fixed ?? { lineNumber: selection.endLineNumber, column: selection.endColumn };
+        const dragMovingBeforeFixed = drag && (drag.moving.lineNumber < drag.fixed.lineNumber ||
+            (drag.moving.lineNumber === drag.fixed.lineNumber && drag.moving.column <= drag.fixed.column));
+        const startPosition = drag ? (dragMovingBeforeFixed ? drag.moving : drag.fixed)
+            : { lineNumber: selection.startLineNumber, column: selection.startColumn };
+        const endPosition = drag ? (dragMovingBeforeFixed ? drag.fixed : drag.moving)
+            : { lineNumber: selection.endLineNumber, column: selection.endColumn };
         const start = editor.getScrolledVisiblePosition(startPosition);
         const end = editor.getScrolledVisiblePosition(endPosition);
         if (!start || !end) {
@@ -209,7 +222,38 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         if (!mountedEditor) return;
         const selection = mountedEditor.onDidChangeCursorSelection(updateSelectionHandles);
         const scroll = mountedEditor.onDidScrollChange(updateSelectionHandles);
-        return () => { selection.dispose(); scroll.dispose(); };
+        const layout = mountedEditor.onDidLayoutChange(updateSelectionHandles);
+        const model = mountedEditor.onDidChangeModel(() => {
+            selectionHandlesVisible.current = false;
+            setSelectionHandles(null);
+            setTouchSelectionMenu(null);
+        });
+        const blur = mountedEditor.onDidBlurEditorText(() => {
+            // Monaco reports blur before the browser updates activeElement for
+            // a tapped menu button. Defer the decision until focus has settled.
+            window.requestAnimationFrame(() => {
+                if (touchSelectionMenuRef.current) return;
+                if (touchMenuInteractionRef.current) return;
+                if (document.activeElement instanceof Element && document.activeElement.closest('.touch-selection-menu')) return;
+                if (mountedEditor.hasTextFocus()) return;
+                selectionHandlesVisible.current = false;
+                setSelectionHandles(null);
+                setTouchSelectionMenu(null);
+            });
+        });
+        const updateViewport = () => updateSelectionHandles();
+        window.addEventListener('resize', updateViewport);
+        window.addEventListener('scroll', updateViewport, true);
+        window.visualViewport?.addEventListener('resize', updateViewport);
+        window.visualViewport?.addEventListener('scroll', updateViewport);
+        updateSelectionHandles();
+        return () => {
+            selection.dispose(); scroll.dispose(); layout.dispose(); model.dispose(); blur.dispose();
+            window.removeEventListener('resize', updateViewport);
+            window.removeEventListener('scroll', updateViewport, true);
+            window.visualViewport?.removeEventListener('resize', updateViewport);
+            window.visualViewport?.removeEventListener('scroll', updateViewport);
+        };
     }, [mountedEditor, updateSelectionHandles]);
     useEffect(() => {
         if (!touchSelectionMenu) return;
@@ -221,6 +265,49 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         };
         document.addEventListener('pointerdown', dismiss, true);
         return () => document.removeEventListener('pointerdown', dismiss, true);
+    }, [touchSelectionMenu]);
+    useLayoutEffect(() => {
+        const menu = document.querySelector<HTMLElement>('[data-testid="touch-selection-menu"]');
+        if (!menu || !touchSelectionMenu) return;
+        const viewport = window.visualViewport;
+        const left = viewport?.offsetLeft ?? 0;
+        const top = viewport?.offsetTop ?? 0;
+        const width = viewport?.width ?? window.innerWidth;
+        const height = viewport?.height ?? window.innerHeight;
+        const box = menu.getBoundingClientRect();
+        const editor = editorRef.current;
+        const selection = editor?.getSelection();
+        let anchorTop = touchSelectionMenu.y;
+        let anchorBottom = touchSelectionMenu.y;
+        if (editor && selection && !selection.isEmpty()) {
+            const node = editor.getDomNode();
+            const bounds = node?.getBoundingClientRect();
+            const a = editor.getScrolledVisiblePosition({ lineNumber: selection.startLineNumber, column: selection.startColumn });
+            const b = editor.getScrolledVisiblePosition({ lineNumber: selection.endLineNumber, column: selection.endColumn });
+            if (bounds && a && b) {
+                anchorTop = bounds.top + Math.min(a.top, b.top);
+                anchorBottom = bounds.top + Math.max(a.top + a.height, b.top + b.height);
+            }
+        }
+        const above = anchorTop - box.height - 8;
+        const below = anchorBottom + 8;
+        const y = above >= top + 8 ? above : below + box.height <= top + height - 8 ? below : Math.max(top + 8, Math.min(top + height - box.height - 8, above));
+        const x = Math.max(left + 8, Math.min(left + width - box.width - 8, touchSelectionMenu.x));
+        if (Math.abs(x - touchSelectionMenu.x) > .5 || Math.abs(y - touchSelectionMenu.y) > .5) setTouchSelectionMenu({ ...touchSelectionMenu, x, y });
+    }, [touchSelectionMenu]);
+    useEffect(() => {
+        if (!touchSelectionMenu) return;
+        const reposition = () => setTouchSelectionMenu((current) => current ? { ...current } : current);
+        window.addEventListener('resize', reposition);
+        window.addEventListener('scroll', reposition, true);
+        window.visualViewport?.addEventListener('resize', reposition);
+        window.visualViewport?.addEventListener('scroll', reposition);
+        return () => {
+            window.removeEventListener('resize', reposition);
+            window.removeEventListener('scroll', reposition, true);
+            window.visualViewport?.removeEventListener('resize', reposition);
+            window.visualViewport?.removeEventListener('scroll', reposition);
+        };
     }, [touchSelectionMenu]);
     const updateSemanticMarkers = useCallback(() => {
         const editor = editorRef.current;
@@ -412,6 +499,22 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         }, 480);
         touchGestureRef.current = gesture;
     };
+    const onEditorPointerDownCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
+        if (!compactEditor || event.pointerType !== 'touch') return;
+        const editor = editorRef.current;
+        const target = event.target instanceof Element ? event.target : null;
+        if (!editor || !target || target.closest('.suggest-widget, .monaco-editor-hover, .monaco-editor-overlaymessage')) return;
+        const selection = editor.getSelection();
+        const position = getTouchPosition(editor, event.clientX, event.clientY);
+        if (!position) return;
+        if (!selection || selection.isEmpty() || isPositionInsideSelection(position, selection)) return;
+        editor.setSelection({ startLineNumber: position.lineNumber, startColumn: position.column,
+            endLineNumber: position.lineNumber, endColumn: position.column }, 'mobile-touch-caret');
+        selectionHandlesVisible.current = false;
+        setSelectionHandles(null);
+        setTouchSelectionMenu(null);
+        tapSequenceRef.current = null;
+    };
     const onEditorTouchMoveCapture = (event: ReactTouchEvent<HTMLDivElement>) => {
         const gesture = touchGestureRef.current;
         const touch = event.touches[0];
@@ -440,6 +543,16 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         const count = isSameSequence ? previous.count + 1 : 1;
         const editor = editorRef.current;
         if (!editor) return;
+        const currentSelection = editor.getSelection();
+        if (currentSelection && !currentSelection.isEmpty() && !isPositionInsideSelection(position, currentSelection)) {
+            editor.setSelection({ startLineNumber: position.lineNumber, startColumn: position.column,
+                endLineNumber: position.lineNumber, endColumn: position.column }, 'mobile-touch-caret');
+            selectionHandlesVisible.current = false;
+            setSelectionHandles(null);
+            setTouchSelectionMenu(null);
+            tapSequenceRef.current = null;
+            return;
+        }
         if (count === 2) window.requestAnimationFrame(() => {
             selectTouchWord(editor, position);
             openTouchSelectionMenuAfter(position, gesture.x, gesture.y);
@@ -471,6 +584,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         const editor = editorRef.current;
         const menu = touchSelectionMenu;
         if (!editor || !menu) return;
+        touchMenuInteractionRef.current = true;
         const model = editor.getModel();
         if (!model) return;
         if (action === 'word') selectTouchWord(editor, menu.position);
@@ -501,6 +615,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         }
         setTouchSelectionMenu(null);
         editor.focus();
+        window.requestAnimationFrame(() => { touchMenuInteractionRef.current = false; });
     };
     const startSelectionHandleDrag = (edge: 'start' | 'end', event: ReactPointerEvent<HTMLButtonElement>) => {
         const editor = editorRef.current;
@@ -544,12 +659,16 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
         <div className="editor-shell" data-testid={language === 'lua' ? 'lua-editor' : 'jass-editor'} data-language={editorLanguage} data-minimap-zoomed={minimapZoomed}
             onTouchStartCapture={onEditorTouchStartCapture} onTouchMoveCapture={onEditorTouchMoveCapture}
             onTouchEndCapture={onEditorTouchEndCapture} onTouchCancelCapture={onEditorTouchEndCapture}
+            onPointerDownCapture={onEditorPointerDownCapture}
             onContextMenuCapture={onEditorContextMenuCapture}>
             <div className="editor-mount">
                 <MonacoEditor width="100%" height="100%" language={editorLanguage}
                     path={`file:///workspace/${language}/${tab?.id ?? (language === 'lua' ? 'empty' : context.activeTabId)}`}
                     theme={language === 'lua' ? 'vs-dark' : 'vjass-dark'} value={content}
                     options={{ ...options, contextmenu: true, readOnly: language === 'lua', wordWrap: 'off',
+                        quickSuggestions: { other: true, comments: false, strings: false },
+                        suggestOnTriggerCharacters: true,
+                        wordBasedSuggestions: 'matchingDocuments',
                         fontSize: compactEditor ? 16 : 14,
                         minimap: { enabled: true, scale: minimapZoomed ? 2 : 1, showSlider: compactEditor ? 'always' : 'mouseover' },
                         overviewRulerLanes: compactEditor ? 0 : 3,
@@ -820,18 +939,27 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                     </Fragment>)}
                 </div>
             </div>
-            {compactEditor && touchSelectionMenu && createPortal(<div className="touch-selection-menu" role="menu" aria-label="Text selection actions"
+            {compactEditor && touchSelectionMenu && createPortal(<div className="touch-selection-menu" aria-label="Text selection actions"
                 data-testid="touch-selection-menu" style={{ left: touchSelectionMenu.x, top: touchSelectionMenu.y }}
-                onPointerDown={(event) => event.stopPropagation()}>
+                onPointerDown={(event) => { touchMenuInteractionRef.current = true; event.stopPropagation(); }}
+                onPointerUp={() => window.requestAnimationFrame(() => { touchMenuInteractionRef.current = false; })}
+                onPointerCancel={() => { touchMenuInteractionRef.current = false; }}>
+                {touchMenuPage > 0 && <button className="touch-selection-menu-nav" type="button" aria-label="Previous actions" onClick={() => setTouchMenuPage((page) => page - 1)}>‹</button>}
+                <div className="touch-selection-menu-items" role="menu">
+                {touchMenuPage === 0 && <>
                 <button type="button" role="menuitem" onClick={() => void runTouchMenuAction('word')}>Select word</button>
                 <button type="button" role="menuitem" onClick={() => void runTouchMenuAction('line')}>Select line</button>
+                </>}
+                {touchMenuPage === 1 && <>
                 <button type="button" role="menuitem" onClick={() => void runTouchMenuAction('all')}>Select all</button>
                 <button type="button" role="menuitem" onClick={() => void runTouchMenuAction('copy')}>Copy</button>
-                {language === 'jass' && <>
+                </>}
+                {touchMenuPage === 2 && language === 'jass' && <>
                     <button type="button" role="menuitem" onClick={() => void runTouchMenuAction('cut')}>Cut</button>
                     <button type="button" role="menuitem" onClick={() => void runTouchMenuAction('paste')}>Paste</button>
                 </>}
-                <button type="button" role="menuitem" onClick={() => setTouchSelectionMenu(null)}>Dismiss</button>
+                </div>
+                {touchMenuPage < (language === 'jass' ? 2 : 1) && <button className="touch-selection-menu-nav" type="button" aria-label="More actions" onClick={() => setTouchMenuPage((page) => page + 1)}>›</button>}
             </div>, document.body)}
             {compactEditor && selectionHandles && createPortal(<>
                 {(['start', 'end'] as const).map((edge) => {
