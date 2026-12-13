@@ -16,7 +16,7 @@
   "dependencies": {
     "@monaco-editor/react": "^4.5.1",
     "fflate": "^0.8.4",
-    "monaco-mobile": "file:packages/monaco-mobile",
+    "monaco-mobile": "^0.2.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
   },
