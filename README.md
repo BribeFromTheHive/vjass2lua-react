@@ -27,7 +27,7 @@ The first **How to use** tab at the bottom of the app walks through this workflo
 
 ## Mobile editor
 
-The editor uses [monaco-mobile on npm](https://www.npmjs.com/package/monaco-mobile) (`^0.2.0`) for touch selection gestures, draggable selection handles, the compact selection and clipboard menu, and Monaco's standard suggestion, snippet, and find contributions. Its source, documentation, and runnable proof-of-concept demo live in [packages/monaco-mobile](packages/monaco-mobile/README.md). The app supplies its JASS/Lua language data and preserves its paste-to-convert behavior through the package callback. App-specific minimap and scrollbar navigation remains in the editor component. The interactive proof-of-concept is published at [Monaco Mobile demo](https://bribefromthehive.github.io/vjass2lua-react/monaco-mobile/), with links back to this app and its [Git repository](https://github.com/BribeFromTheHive/vjass2lua-react). Package checks run with `npm run test:e2e --prefix packages/monaco-mobile`.
+The editor uses [monaco-mobile on npm](https://www.npmjs.com/package/monaco-mobile) (`^0.2.0`) for touch selection gestures, draggable selection handles, the compact selection and clipboard menu, and Monaco's standard suggestion, snippet, and find contributions. The package is maintained independently in the [Monaco Mobile GitHub repository](https://github.com/BribeFromTheHive/monaco-mobile), with a [working proof-of-concept demo](https://bribefromthehive.github.io/monaco-mobile/). The app supplies its JASS/Lua language data and preserves its paste-to-convert behavior through the package callback. App-specific minimap and scrollbar navigation remains in the editor component.
 
 ## Editor options
 
@@ -46,7 +46,7 @@ Copying is manual through the Lua tab context menu or Share, except for the expl
 
 - `src/parsing-modules/` contains the scanner, parser, compiler, and source conversion passes.
 - `src/Components/` contains the React editor and interface.
-- `packages/monaco-mobile/` contains the framework independent mobile Monaco package and its runnable proof-of-concept demo.
+- Mobile Monaco behavior is provided by the independently maintained `monaco-mobile` npm package.
 - `tests/` contains Vitest compiler tests and Playwright application tests.
 - `benchmarks/vJass/` and `benchmarks/Zinc/` contain examples and fixtures used for regression coverage; `benchmarks/vJass/dependencies/` holds non-primary vJASS dependencies.
 
