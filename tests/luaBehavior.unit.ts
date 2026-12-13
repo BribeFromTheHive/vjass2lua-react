@@ -50,6 +50,18 @@ it('preserves independent integer array defaults', () => {
     `);
 });
 
+it('emits an LLS-visible nil declaration without retaining an _G key', () => {
+    const result = compileSource(`globals
+        integer pendingDamage
+    endglobals`, { includeEmmy: true });
+    expect(result.processor).toBe('ast');
+    expect(result.diagnostics).toEqual([]);
+    expect(result.code).toContain('pendingDamage = nil ---@type integer');
+
+    runLua(result.code, `assert(pendingDamage == nil)
+        assert(rawget(_G, 'pendingDamage') == nil)`);
+});
+
 it('injects quoted macro tokens into API names without splitting quoted commas', () => {
     const code = compile(`//! textmacro DECLARE takes NAME, EXPRESSION
     function get$NAME$ takes nothing returns integer

@@ -360,8 +360,12 @@ export const compileJassLines = (source: string, options: LineCompilerOptions = 
                     : '';
                 if (hasInitializer || visibility) {
                     emit(`${leftHandSide}${hasInitializer ? `${assignmentGap}= ${value}` : ''}${annotation}`, globalIndent);
-                } else if (annotation) emit(annotation, globalIndent);
-                else emit('', 0);
+                } else {
+                    // Keep an uninitialized public JASS global visible to LuaLS.
+                    // Assigning nil removes the key from _G at runtime, but its
+                    // annotated assignment still declares the global statically.
+                    emit(`${name} = nil${annotation}`, globalIndent);
+                }
                 if (visibility === 'public' && options.publicPrefix) {
                     const key = options.publicPrefixExpression
                         ? `${options.publicPrefixExpression}${name}'`

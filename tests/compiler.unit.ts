@@ -216,6 +216,19 @@ endlibrary`).code;
         expect(code).not.toContain('count = nil');
     });
 
+    it('declares uninitialized globals for LuaLS without leaving a detached Emmy type', () => {
+        const source = `globals
+    integer pendingDamage
+endglobals`;
+        const code = compileSource(source, { includeEmmy: true }).code;
+        const withoutEmmy = compileSource(source, { includeEmmy: false }).code;
+
+        expect(code).toContain('pendingDamage = nil ---@type integer');
+        expect(code).not.toMatch(/^\s*---@type integer\s*$/mu);
+        expect(withoutEmmy).toContain('pendingDamage = nil');
+        expect(withoutEmmy).not.toContain('---@type');
+    });
+
     it('compiles structured conditionals without matching a whole block', () => {
         const source = [
             'function choose takes integer value returns integer',
