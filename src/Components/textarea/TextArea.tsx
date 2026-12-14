@@ -287,7 +287,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                     beforeMount={(monaco) => { registerJassLanguage(monaco); registerLuaLanguage(monaco); }}
                     onMount={(editor, monaco) => {
                         editorRef.current = editor;
-                        attachMonacoMobile(editor, {
+                        const mobileController = attachMonacoMobile(editor, {
                             enabled: compactEditor,
                             editable: language === 'jass',
                             onClipboardError: () => currentContext.current.setStatus({ kind: 'error', message: 'Clipboard access was denied.' }),
@@ -320,6 +320,20 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                         if (editorNode) {
                             touchCleanupRef.current.forEach((cleanup) => cleanup());
                             touchCleanupRef.current = [];
+                            let viewportRefreshFrame = 0;
+                            const refreshMobileSelection = () => {
+                                window.cancelAnimationFrame(viewportRefreshFrame);
+                                viewportRefreshFrame = window.requestAnimationFrame(() => mobileController.refresh());
+                            };
+                            window.addEventListener('scroll', refreshMobileSelection, true);
+                            window.visualViewport?.addEventListener('scroll', refreshMobileSelection);
+                            window.visualViewport?.addEventListener('resize', refreshMobileSelection);
+                            touchCleanupRef.current.push(() => {
+                                window.cancelAnimationFrame(viewportRefreshFrame);
+                                window.removeEventListener('scroll', refreshMobileSelection, true);
+                                window.visualViewport?.removeEventListener('scroll', refreshMobileSelection);
+                                window.visualViewport?.removeEventListener('resize', refreshMobileSelection);
+                            });
                             editorNode.addEventListener('pointerover', onMinimapPointerOver);
                             editorNode.addEventListener('pointerout', onMinimapPointerOut);
                             touchCleanupRef.current.push(() => {

@@ -144,6 +144,34 @@ integrated derivative must be reviewed for license obligations.
   as DamageEngine as regression benchmarks.
 - Use Playwright for editor/UI behavior and Vitest for compiler output shape.
 
+## Issue tracking and regression evidence
+
+- Track each reported bug or feature in `CHANGELOG.md`. Use GitHub's generated
+  issue number as the identifier; do not invent a competing local ID. Include
+  the report, affected behavior, regression test, and results before and after
+  the code change.
+- Check the configured GitHub repository for an existing issue before creating
+  one. When the user requests or authorizes GitHub tracking, create a matching
+  issue and use the returned GitHub number. When a user files an issue, connect
+  it to the matching changelog entry.
+- If GitHub issue creation is unavailable, record the entry without a fake ID
+  and state why it is not linked yet. Link it when the user supplies an issue
+  number or issue creation becomes available.
+- Close a GitHub issue only after its work is complete in the repository; report
+  failures caused by missing GitHub permissions instead of implying the issue
+  was created or closed.
+- For implementation changes, first add or adapt a focused regression test and
+  run it against the unpatched behavior. Confirm that it fails for the reported
+  reason, then apply the fix and rerun it. A passing test that also passes
+  before the fix does not establish a regression guard; revise the test or
+  record clearly why a red/green reproduction is unavailable before claiming
+  the bug is fixed.
+- Run the narrowest relevant test suite after the change. Record the exact
+  command and per-browser or per-suite outcomes in `CHANGELOG.md`. Do not claim
+  tests passed unless they were run.
+- For Monaco mobile behavior, include the supported mobile Playwright projects
+  (`playwright.mobile.config.ts`) in the regression matrix when applicable.
+
 ## Research references
 
 - Blizzard, [1.31.0 patch notes](https://us.forums.blizzard.com/en/warcraft3/t/1-31-0-patch-notes/5721)
