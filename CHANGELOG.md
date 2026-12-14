@@ -36,7 +36,7 @@ unnumbered.
 
 - **Request:** Update `vjass2lua-react` when a new `monaco-mobile` npm version
   is released.
-- **Change:** Dependabot checks npm dependencies weekly and opens a reviewable
+- **Change:** Dependabot checks npm dependencies daily and opens a reviewable
   update pull request for `monaco-mobile`, including the package manifest and
   lockfile.
 - **Validation:** Configuration is committed with this change; GitHub will
