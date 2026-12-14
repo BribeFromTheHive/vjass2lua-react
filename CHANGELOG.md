@@ -28,6 +28,16 @@ unnumbered.
   vertical drift; Firefox touch failed with 22.5 px; iOS WebKit passed.
 - **After change:** The same command with the app refresh restored passed on
   Android Chromium, iOS WebKit, and Firefox touch (3/3).
+- **Project scope:** The regression is limited to the dedicated touch/mobile
+  projects; default desktop Chromium does not expose its custom Monaco handles
+  after a synthetic external DOM Range selection. It is now skipped only in
+  that desktop project and remains covered by the mobile matrix. The failing
+  CI run was `[chromium]` at this assertion: no start-handle element was
+  rendered after the simulated outside selection.
+- **Verification after scope fix:**
+  `npm run test:e2e -- --workers=2` — 71 passed, 1 skipped.
+  `npm run test:e2e:mobile -- --grep "selection handles stay aligned" --workers=1`
+  — Android Chromium, iOS WebKit, and Firefox touch passed (3/3).
 - **GitHub:** Related tracking issue filed in the extracted Monaco Mobile
   project: [BribeFromTheHive/monaco-mobile#1](https://github.com/BribeFromTheHive/monaco-mobile/issues/1)
   (iOS selection handles and edit menu appear detached from the selected text).

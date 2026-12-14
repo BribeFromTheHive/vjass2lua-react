@@ -170,7 +170,9 @@ test.describe('mobile touch selection', () => {
         expect(reducedStart.x).toBeGreaterThan(expandedStart.x + 20);
     });
 
-    test('selection handles stay aligned after scrolling and selecting text outside Monaco', async ({ page }) => {
+    test('selection handles stay aligned after scrolling and selecting text outside Monaco', async ({ page }, testInfo) => {
+        test.skip(testInfo.project.name === 'chromium', 'This selection-handle regression runs in the dedicated touch/mobile projects.');
+
         const pane = await enterSource(page);
         const source = 'function foo takes nothing returns nothing';
         const point = await wordPoint(pane, source, 'foo');
