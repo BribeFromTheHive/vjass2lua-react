@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { BUILD_TIMESTAMP } from '../../buildInfo.ts';
 import HowToUse from './tabs/HowToUse.tsx';
 import Reqs from './tabs/Reqs';
 import Optional from './tabs/Optional';
@@ -18,7 +19,7 @@ const FooterComponent = () => {
     type TabId = keyof typeof tabs;
 
     const [selectedTab, setSelectedTab] = useState<TabId>('how');
-    const builtAt = new Date(__BUILD_TIMESTAMP__);
+    const builtAt = new Date(BUILD_TIMESTAMP);
     const localBuiltAt = new Intl.DateTimeFormat(undefined, {
         year: 'numeric',
         month: 'short',
