@@ -14,10 +14,9 @@ unnumbered.
   the mobile selection handles can appear at stale screen coordinates.
 - **Change:** The fix is owned by `monaco-mobile`: coalesce page and visual
   viewport scroll/resize events and refresh handles/menu in the next animation
-  frame, after viewport and editor layout movement settles. The app retains a
-  compatibility refresh while it still consumes published package 0.2.1; the
-  duplicate app-level regression test has been removed. Dependabot will propose
-  the 0.2.2 app dependency update after that package is published.
+  frame, after viewport and editor layout movement settles. The app now consumes
+  published package 0.2.2 and no longer carries its temporary compatibility
+  refresh; the duplicate app-level regression test has been removed.
 - **Regression test:** The package demo test
   [tests/demo.spec.ts](https://github.com/BribeFromTheHive/monaco-mobile/blob/97df2ba/tests/demo.spec.ts)
   keeps a Monaco selection active, selects external heading text, scrolls the
@@ -31,8 +30,12 @@ unnumbered.
   `npm run test:e2e -- --grep "selection handles stay aligned"` in Monaco Mobile
   failed with 24 px of handle drift. After the fix, that regression passed;
   the full Monaco Mobile E2E suite passed (5/5), and package/demo builds
-  succeeded. App dependency update and integration E2E verification are pending
-  npm publication of `monaco-mobile@0.2.2`.
+  succeeded. Trusted publishing of `monaco-mobile@0.2.2` completed from GitHub
+  Actions with provenance after all 5 E2E tests passed.
+- **App integration:** After updating the app to `monaco-mobile@0.2.2` and
+  removing its temporary refresh workaround,
+  `npm run test:e2e:mobile -- --grep "double tap selects a word and shows draggable selection handles" --workers=1`
+  passed on Android Chromium, iOS WebKit, and Firefox touch (3/3).
 - **GitHub:** Related tracking issue filed in the extracted Monaco Mobile
   project: [BribeFromTheHive/monaco-mobile#1](https://github.com/BribeFromTheHive/monaco-mobile/issues/1)
   (iOS selection handles and edit menu appear detached from the selected text).

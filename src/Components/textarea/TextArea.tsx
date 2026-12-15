@@ -320,21 +320,6 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                         if (editorNode) {
                             touchCleanupRef.current.forEach((cleanup) => cleanup());
                             touchCleanupRef.current = [];
-                            // Keep compatibility with the published 0.2.1 package until 0.2.2 is released.
-                            let viewportRefreshFrame = 0;
-                            const refreshMobileSelection = () => {
-                                window.cancelAnimationFrame(viewportRefreshFrame);
-                                viewportRefreshFrame = window.requestAnimationFrame(() => mobileController.refresh());
-                            };
-                            window.addEventListener('scroll', refreshMobileSelection, true);
-                            window.visualViewport?.addEventListener('scroll', refreshMobileSelection);
-                            window.visualViewport?.addEventListener('resize', refreshMobileSelection);
-                            touchCleanupRef.current.push(() => {
-                                window.cancelAnimationFrame(viewportRefreshFrame);
-                                window.removeEventListener('scroll', refreshMobileSelection, true);
-                                window.visualViewport?.removeEventListener('scroll', refreshMobileSelection);
-                                window.visualViewport?.removeEventListener('resize', refreshMobileSelection);
-                            });
                             editorNode.addEventListener('pointerover', onMinimapPointerOver);
                             editorNode.addEventListener('pointerout', onMinimapPointerOut);
                             touchCleanupRef.current.push(() => {
