@@ -12,32 +12,27 @@ unnumbered.
 - **Report:** After selecting text in Monaco, scrolling, clicking outside the
   editor, scrolling or selecting outside text, then returning to the editor,
   the mobile selection handles can appear at stale screen coordinates.
-- **Change:** Refresh the `monaco-mobile` selection controller on page and
-  visual viewport scroll/resize in the next animation frame. The deferred
-  refresh accounts for viewport/layout movement that settles after the initial
-  scroll event.
-- **Regression test:** `tests/mobileTouchSelection.spec.ts` keeps an editor
-  selection active, selects external heading text, scrolls the page, then
-  simulates a late 24 px editor layout shift immediately after a scroll event.
-  It checks each handle against the selected word's rendered coordinates. The
-  late shift models the timing race; the outside text selection is created with
-  a DOM Range rather than a physical native text-selection gesture.
+- **Change:** The fix is owned by `monaco-mobile`: coalesce page and visual
+  viewport scroll/resize events and refresh handles/menu in the next animation
+  frame, after viewport and editor layout movement settles. The app retains a
+  compatibility refresh while it still consumes published package 0.2.1; the
+  duplicate app-level regression test has been removed. Dependabot will propose
+  the 0.2.2 app dependency update after that package is published.
+- **Regression test:** The package demo test
+  [tests/demo.spec.ts](https://github.com/BribeFromTheHive/monaco-mobile/blob/97df2ba/tests/demo.spec.ts)
+  keeps a Monaco selection active, selects external heading text, scrolls the
+  page, then simulates a late 24 px editor layout shift immediately after a
+  scroll event. It checks both handle coordinates against the selected word.
 - **Baseline:**
   `npm run test:e2e:mobile -- --grep "selection handles stay aligned"` with the
   app refresh temporarily removed: Android Chromium failed with 22 px of
   vertical drift; Firefox touch failed with 22.5 px; iOS WebKit passed.
-- **After change:** The same command with the app refresh restored passed on
-  Android Chromium, iOS WebKit, and Firefox touch (3/3).
-- **Project scope:** The regression is limited to the dedicated touch/mobile
-  projects; default desktop Chromium does not expose its custom Monaco handles
-  after a synthetic external DOM Range selection. It is now skipped only in
-  that desktop project and remains covered by the mobile matrix. The failing
-  CI run was `[chromium]` at this assertion: no start-handle element was
-  rendered after the simulated outside selection.
-- **Verification after scope fix:**
-  `npm run test:e2e -- --workers=2` — 71 passed, 1 skipped.
-  `npm run test:e2e:mobile -- --grep "selection handles stay aligned" --workers=1`
-  — Android Chromium, iOS WebKit, and Firefox touch passed (3/3).
+- **Package red/green:** Before the fix,
+  `npm run test:e2e -- --grep "selection handles stay aligned"` in Monaco Mobile
+  failed with 24 px of handle drift. After the fix, that regression passed;
+  the full Monaco Mobile E2E suite passed (5/5), and package/demo builds
+  succeeded. App dependency update and integration E2E verification are pending
+  npm publication of `monaco-mobile@0.2.2`.
 - **GitHub:** Related tracking issue filed in the extracted Monaco Mobile
   project: [BribeFromTheHive/monaco-mobile#1](https://github.com/BribeFromTheHive/monaco-mobile/issues/1)
   (iOS selection handles and edit menu appear detached from the selected text).
@@ -49,5 +44,6 @@ unnumbered.
 - **Change:** Dependabot checks npm dependencies daily and opens a reviewable
   update pull request for `monaco-mobile`, including the package manifest and
   lockfile.
-- **Validation:** Configuration is committed with this change; GitHub will
-  exercise the schedule and pull-request flow after push.
+- **Validation:** Dependabot configuration is committed in the app. It checks
+  npm daily and opens a reviewable update PR after a new package version is
+  published.

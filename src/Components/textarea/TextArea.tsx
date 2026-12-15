@@ -320,6 +320,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                         if (editorNode) {
                             touchCleanupRef.current.forEach((cleanup) => cleanup());
                             touchCleanupRef.current = [];
+                            // Keep compatibility with the published 0.2.1 package until 0.2.2 is released.
                             let viewportRefreshFrame = 0;
                             const refreshMobileSelection = () => {
                                 window.cancelAnimationFrame(viewportRefreshFrame);

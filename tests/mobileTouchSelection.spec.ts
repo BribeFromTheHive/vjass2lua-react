@@ -170,65 +170,6 @@ test.describe('mobile touch selection', () => {
         expect(reducedStart.x).toBeGreaterThan(expandedStart.x + 20);
     });
 
-    test('selection handles stay aligned after scrolling and selecting text outside Monaco', async ({ page }, testInfo) => {
-        test.skip(testInfo.project.name === 'chromium', 'This selection-handle regression runs in the dedicated touch/mobile projects.');
-
-        const pane = await enterSource(page);
-        const source = 'function foo takes nothing returns nothing';
-        const point = await wordPoint(pane, source, 'foo');
-        await tapAt(page, point.x, point.y);
-        await page.waitForTimeout(70);
-        await tapAt(page, point.x, point.y);
-        await expect(page.getByTestId('touch-selection-handle-start')).toBeVisible();
-
-        await page.evaluate(() => window.scrollBy(0, 180));
-        await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-        await page.evaluate(() => {
-            const heading = document.querySelector('.app-header h1');
-            const text = heading?.firstChild;
-            if (!text || text.nodeType !== Node.TEXT_NODE) throw new Error('Could not find selectable text outside Monaco.');
-            const range = document.createRange();
-            range.setStart(text, 0);
-            range.setEnd(text, Math.min(5, text.textContent?.length ?? 0));
-            const selection = window.getSelection();
-            selection?.removeAllRanges();
-            selection?.addRange(range);
-        });
-        await page.evaluate(() => {
-            // Model scroll notification arriving just before the mobile viewport's final layout shift.
-            window.dispatchEvent(new Event('scroll'));
-            const pane = document.querySelector<HTMLElement>('[data-testid="jass-editor"]');
-            if (!pane) throw new Error('Could not find the source editor pane.');
-            pane.style.transform = 'translateY(24px)';
-        });
-
-        const startHandle = page.getByTestId('touch-selection-handle-start');
-        const endHandle = page.getByTestId('touch-selection-handle-end');
-        await expect(startHandle).toBeVisible();
-        await expect(endHandle).toBeVisible();
-
-        const wordBounds = await pane.locator('.view-line').filter({ hasText: source }).first().evaluate((line) => {
-            const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-            while (walker.nextNode()) {
-                const node = walker.currentNode as Text;
-                const offset = node.textContent?.indexOf('foo') ?? -1;
-                if (offset < 0) continue;
-                const range = document.createRange();
-                range.setStart(node, offset);
-                range.setEnd(node, offset + 3);
-                const rect = range.getBoundingClientRect();
-                return { left: rect.left, right: rect.right, bottom: rect.bottom };
-            }
-            throw new Error('Could not measure selected word.');
-        });
-        const [startBounds, endBounds] = await Promise.all([startHandle.boundingBox(), endHandle.boundingBox()]);
-        if (!startBounds || !endBounds) throw new Error('Selection handles did not have screen positions.');
-        expect(Math.abs(startBounds.x + startBounds.width / 2 - wordBounds.left)).toBeLessThan(8);
-        expect(Math.abs(endBounds.x + endBounds.width / 2 - wordBounds.right)).toBeLessThan(8);
-        expect(Math.abs(startBounds.y + startBounds.height / 2 - (wordBounds.bottom + 17))).toBeLessThan(4);
-        expect(Math.abs(endBounds.y + endBounds.height / 2 - (wordBounds.bottom + 17))).toBeLessThan(4);
-    });
-
     test('triple tap selects a whole line', async ({ page }) => {
         const pane = await enterSource(page);
         const point = await wordPoint(pane, 'call DoNothing()', 'DoNothing');
