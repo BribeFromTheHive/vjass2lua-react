@@ -36,6 +36,8 @@ unnumbered.
   removing its temporary refresh workaround,
   `npm run test:e2e:mobile -- --grep "double tap selects a word and shows draggable selection handles" --workers=1`
   passed on Android Chromium, iOS WebKit, and Firefox touch (3/3).
+  `npm run build` also passed; Vite reported existing nested-CSS and bundle-size
+  warnings.
 - **GitHub:** Related tracking issue filed in the extracted Monaco Mobile
   project: [BribeFromTheHive/monaco-mobile#1](https://github.com/BribeFromTheHive/monaco-mobile/issues/1)
   (iOS selection handles and edit menu appear detached from the selected text).

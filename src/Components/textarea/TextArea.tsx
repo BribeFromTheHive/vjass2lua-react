@@ -287,7 +287,7 @@ function EditorPane({ language, tab, scrollLink, alignment }: { language: Editor
                     beforeMount={(monaco) => { registerJassLanguage(monaco); registerLuaLanguage(monaco); }}
                     onMount={(editor, monaco) => {
                         editorRef.current = editor;
-                        const mobileController = attachMonacoMobile(editor, {
+                        attachMonacoMobile(editor, {
                             enabled: compactEditor,
                             editable: language === 'jass',
                             onClipboardError: () => currentContext.current.setStatus({ kind: 'error', message: 'Clipboard access was denied.' }),
