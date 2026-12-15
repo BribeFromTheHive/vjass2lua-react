@@ -178,3 +178,8 @@ integrated derivative must be reviewed for license obligations.
 - HiveWE, [upstream repository and build instructions](https://github.com/stijnherfst/HiveWE)
 - HiveWorkshop, [comprehensive Lua mapping guide](https://www.hiveworkshop.com/threads/a-comprehensive-guide-to-mapping-in-lua.341880/)
 - Warcraft III map-format reference, [script resources and map metadata](https://github.com/corepunch/open-realm/blob/main/docs/games/warcraft-3/file-formats/map.md)
+
+
+## Publishing workflow
+
+- After committing and pushing vJass2Lua React changes, check the configured production publish workflow and verify that the run for the pushed commit completes successfully before considering the task complete. Report the published commit and production URL. If publishing fails or no publish run starts, investigate and resolve it where possible rather than leaving the work at push.
