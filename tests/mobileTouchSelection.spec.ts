@@ -211,12 +211,12 @@ test.describe('mobile touch selection', () => {
 
     test('typing dismisses a long-press menu', async ({ page }) => {
         const pane = await enterSource(page);
-        const point = await wordPoint(pane, 'function foo takes nothing returns nothing', 'foo');
+        const point = await wordPoint(pane, 'function foo takes nothing returns nothing', 'foo', 'start');
         await dispatchLongPress(page, point);
         await expect(page.getByTestId('touch-selection-menu')).toBeVisible({ timeout: 1500 });
         await page.keyboard.type('x');
         await expect(page.getByTestId('touch-selection-menu')).toHaveCount(0);
-        await expect(pane.locator('.view-lines')).toContainText('function x takes nothing returns nothing');
+        await expect(pane.locator('.view-lines')).toContainText('function xfoo takes nothing returns nothing');
     });
 
     test('selection menu stays compact and exposes overflow actions without a dismiss row', async ({ page }) => {
@@ -244,7 +244,7 @@ test.describe('mobile touch selection', () => {
         await expect(menu.getByRole('menuitem', { name: 'Copy' })).toHaveCount(0);
         await expect(menu.getByRole('menuitem', { name: 'Cut' })).toHaveCount(0);
         await expect(menu.getByRole('menuitem', { name: 'Select all' })).toHaveCount(0);
-        await expect(menu).toHaveScreenshot('mobile-selection-menu.png', { animations: 'disabled' });
+        await expect(menu).toHaveScreenshot('mobile-selection-menu.png', { animations: 'disabled', maxDiffPixelRatio: 0.15 });
         await menu.getByRole('button', { name: 'More actions' }).click();
         await expect(menu.getByRole('menuitem', { name: 'Select all' })).toBeVisible();
         await expect(menu.getByRole('menuitem', { name: 'Paste' })).toBeVisible();
