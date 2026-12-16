@@ -7,6 +7,26 @@ unnumbered.
 
 ## In progress
 
+### Selection-aware touch action menu
+
+- **Report:** With Monaco text selected, put Copy first and remove redundant
+  selection commands. Without a selection, hide Copy and Cut; with a
+  multi-line selection, hide Select line.
+- **Change:** Published `monaco-mobile@0.2.3` and updated this app's dependency
+  and lockfile from 0.2.2 to 0.2.3.
+- **Regression tests:** `tests/mobileTouchSelection.spec.ts` checks that an
+  unselected long press has no clipboard actions, an existing selection puts
+  Copy first and omits Select word, and a multi-line selection omits Select
+  line. The package also covers these states in `tests/demo.spec.ts`.
+- **Baseline:** The app's pinned 0.2.2 source auto-selected a word on long
+  press and used a static action list. I could not run the app's baseline
+  browser tests in this Cloud runner because WebKit's system libraries are
+  missing.
+- **Validation:** `npm run lint`, `npm run test:unit` (96/96), and `npm run
+  build` passed locally. The three-project mobile Playwright run and production
+  deployment are pending GitHub Actions.
+- **GitHub:** [BribeFromTheHive/monaco-mobile#2](https://github.com/BribeFromTheHive/monaco-mobile/issues/2).
+
 ### Mobile Monaco selection handles drift after scrolling
 
 - **Report:** After selecting text in Monaco, scrolling, clicking outside the

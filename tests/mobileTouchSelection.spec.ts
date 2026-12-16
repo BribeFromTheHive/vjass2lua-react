@@ -241,11 +241,14 @@ test.describe('mobile touch selection', () => {
         expect(Number.parseFloat(appearance.navWidth)).toBeGreaterThanOrEqual(44);
         await expect(menu.getByRole('menuitem', { name: 'Dismiss' })).toHaveCount(0);
         await expect(menu.getByRole('button', { name: 'More actions' })).toBeVisible();
+        await expect(menu.getByRole('menuitem', { name: 'Copy' })).toHaveCount(0);
+        await expect(menu.getByRole('menuitem', { name: 'Cut' })).toHaveCount(0);
         await expect(menu.getByRole('menuitem', { name: 'Select all' })).toHaveCount(0);
         await expect(menu).toHaveScreenshot('mobile-selection-menu.png', { animations: 'disabled' });
         await menu.getByRole('button', { name: 'More actions' }).click();
         await expect(menu.getByRole('menuitem', { name: 'Select all' })).toBeVisible();
-        await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeVisible();
+        await expect(menu.getByRole('menuitem', { name: 'Paste' })).toBeVisible();
+        await expect(menu.getByRole('menuitem', { name: 'Copy' })).toHaveCount(0);
         await menu.getByRole('button', { name: 'More actions' }).click();
         const paste = menu.getByRole('menuitem', { name: 'Paste' });
         await expect(paste).toBeVisible();
@@ -295,11 +298,28 @@ test.describe('mobile touch selection', () => {
         await dispatchLongPress(page, point);
         await expect(page.getByTestId('touch-selection-menu')).toHaveCount(0);
         await expect(page.getByTestId('touch-selection-menu')).toBeVisible({ timeout: 1500 });
+        await expect(page.getByRole('menuitem').first()).toHaveAccessibleName('Copy');
+        await expect(page.getByRole('menuitem', { name: 'Select word' })).toHaveCount(0);
         const retainedStart = await page.getByTestId('touch-selection-handle-start').boundingBox();
         const retainedEnd = await page.getByTestId('touch-selection-handle-end').boundingBox();
         if (!retainedStart || !retainedEnd) throw new Error('Existing selection handles disappeared.');
         expect(Math.abs(retainedStart.x - initialStart.x)).toBeLessThan(3);
         expect(Math.abs(retainedEnd.x - initialEnd.x)).toBeLessThan(3);
+    });
+
+    test('a multi-line selection omits Select line', async ({ page }) => {
+        const pane = await enterSource(page);
+        const input = pane.locator('.monaco-editor textarea.inputarea');
+        await input.focus();
+        await page.keyboard.press('Control+A');
+        const point = await wordPoint(pane, 'function foo takes nothing returns nothing', 'foo');
+        await dispatchLongPress(page, point);
+        const menu = page.getByTestId('touch-selection-menu');
+        await expect(menu).toBeVisible({ timeout: 1500 });
+        await expect(menu.getByRole('menuitem').first()).toHaveAccessibleName('Copy');
+        await expect(menu.getByRole('menuitem', { name: 'Select word' })).toHaveCount(0);
+        await menu.getByRole('button', { name: 'More actions' }).click();
+        await expect(menu.getByRole('menuitem', { name: 'Select line' })).toHaveCount(0);
     });
 });
 
