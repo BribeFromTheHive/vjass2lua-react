@@ -26,7 +26,10 @@ unnumbered.
 - **Validation:** `npm run lint`, `npm run test:unit` (96/96), and
   `npm run build` passed locally. The first GitHub mobile run passed 70 tests
   and exposed two stale expectations (word replacement on long-press and the
-  translucent menu snapshot). A rerun with the 0.2.4 caret fix is pending.
+  translucent menu snapshot). With 0.2.4, the next run confirmed the caret
+  fix; it passed 69 tests, then failed on an obsolete third-page assertion
+  after Copy and Cut were filtered. That assertion is removed; final CI and
+  deployment verification are pending.
 - **GitHub:** [BribeFromTheHive/monaco-mobile#2](https://github.com/BribeFromTheHive/monaco-mobile/issues/2).
 
 ### Mobile Monaco selection handles drift after scrolling

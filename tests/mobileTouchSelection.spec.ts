@@ -249,7 +249,6 @@ test.describe('mobile touch selection', () => {
         await expect(menu.getByRole('menuitem', { name: 'Select all' })).toBeVisible();
         await expect(menu.getByRole('menuitem', { name: 'Paste' })).toBeVisible();
         await expect(menu.getByRole('menuitem', { name: 'Copy' })).toHaveCount(0);
-        await menu.getByRole('button', { name: 'More actions' }).click();
         const paste = menu.getByRole('menuitem', { name: 'Paste' });
         await expect(paste).toBeVisible();
         await expect.poll(async () => {
