@@ -5,7 +5,7 @@ Each entry records the request, its regression coverage, and test evidence.
 GitHub issue numbers are the identifiers; entries awaiting a GitHub issue stay
 unnumbered.
 
-## In progress
+## Completed
 
 ### Selection-aware touch action menu
 
@@ -24,17 +24,14 @@ unnumbered.
   browser tests in this Cloud runner because WebKit's system libraries are
   missing.
 - **Validation:** `npm run lint`, `npm run test:unit` (96/96), and
-  `npm run build` passed locally. The first GitHub mobile run passed 70 tests
-  and exposed two stale expectations (word replacement on long-press and the
-  translucent menu snapshot). With 0.2.4, the next run confirmed the caret
-  fix; it passed 69 tests, then failed on an obsolete third-page assertion
-  after Copy and Cut were filtered. That assertion is removed; final CI and
-  deployment verification are pending. The next run passed the feature test's
-  menu checks but exposed a stale hit-test expectation: the new Paste action
-  includes an icon, so the test now identifies it by its accessible name. The
-  focused Chromium Playwright test passes locally after generating a Linux
-  snapshot for this runner; the checked-in snapshots remain platform-specific.
+  `npm run build` passed. GitHub CI on `c810cc1` passed lint, all 96 unit tests,
+  production build, 72 desktop Playwright tests, and 48 mobile Playwright tests.
+  The focused Chromium regression also passed locally after generating a
+  Linux-only snapshot for this runner; checked-in snapshots remain
+  platform-specific. GitHub Pages deployed the same commit successfully.
 - **GitHub:** [BribeFromTheHive/monaco-mobile#2](https://github.com/BribeFromTheHive/monaco-mobile/issues/2).
+
+## In progress
 
 ### Mobile Monaco selection handles drift after scrolling
 
