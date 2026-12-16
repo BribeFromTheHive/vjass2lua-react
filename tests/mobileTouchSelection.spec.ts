@@ -254,7 +254,7 @@ test.describe('mobile touch selection', () => {
         await expect.poll(async () => {
             const bounds = await paste.boundingBox();
             if (!bounds) return false;
-            return page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[role="menuitem"]')?.textContent?.trim() === 'Paste',
+            return page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[role="menuitem"]')?.getAttribute('aria-label') === 'Paste',
                 { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 });
         }).toBe(true);
     });

@@ -29,7 +29,11 @@ unnumbered.
   translucent menu snapshot). With 0.2.4, the next run confirmed the caret
   fix; it passed 69 tests, then failed on an obsolete third-page assertion
   after Copy and Cut were filtered. That assertion is removed; final CI and
-  deployment verification are pending.
+  deployment verification are pending. The next run passed the feature test's
+  menu checks but exposed a stale hit-test expectation: the new Paste action
+  includes an icon, so the test now identifies it by its accessible name. The
+  focused Chromium Playwright test passes locally after generating a Linux
+  snapshot for this runner; the checked-in snapshots remain platform-specific.
 - **GitHub:** [BribeFromTheHive/monaco-mobile#2](https://github.com/BribeFromTheHive/monaco-mobile/issues/2).
 
 ### Mobile Monaco selection handles drift after scrolling
